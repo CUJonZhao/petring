@@ -132,7 +132,7 @@ struct ControlView: View {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("3D 模型").font(.title3.weight(.semibold))
-                        Text("写实 Delta 来自 Rodin，已压缩为约 10 万面；原版模型保留独立头、腿和尾巴节点，可展示完整分件动作。也可以导入自己的 USDZ。")
+                        Text("写实 Delta 来自 Rodin，已压缩为约 10 万面，走路时有骨骼动画；原版模型保留独立头、腿和尾巴节点，可展示完整分件动作。也可以导入自己的 USDZ。")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer()

@@ -35,6 +35,8 @@ struct PetSceneView: NSViewRepresentable {
         private var actor = SCNNode()
         private var isRodinModel = false
         private var rodinScale: CGFloat = 1
+        private var rodinWalk: (node: SCNNode, animation: SCNAnimation)?
+        private let rodinWalkKey = "rodinWalk"
         private var head: SCNNode?
         private var tail: SCNNode?
         private var tongue: SCNNode?
@@ -54,6 +56,7 @@ struct PetSceneView: NSViewRepresentable {
             lastBehavior = nil
             isRodinModel = false
             rodinScale = 1
+            rodinWalk = nil
             head = nil
             tail = nil
             tongue = nil
@@ -75,7 +78,7 @@ struct PetSceneView: NSViewRepresentable {
                 for child in model.rootNode.childNodes { actor.addChildNode(child.clone()) }
                 actor.scale = SCNVector3(0.8, 0.8, 0.8)
             } else if modelURL == nil, builtInModel == .rodin,
-                      let bundledURL = Bundle.main.url(forResource: "Delta-Rodin", withExtension: "usdz"),
+                      let bundledURL = Bundle.main.url(forResource: "Delta-Rodin-rigged-walk", withExtension: "usdz"),
                       let model = try? SCNScene(url: bundledURL, options: nil) {
                 let wrapper = SCNNode()
                 wrapper.name = "rodin_coordinate_conversion"
@@ -86,6 +89,7 @@ struct PetSceneView: NSViewRepresentable {
                 rodinScale = 1.3 / max(0.01, maximum.z - minimum.z)
                 actor.scale = SCNVector3(rodinScale, rodinScale, rodinScale)
                 isRodinModel = true
+                bindRodinWalk(in: wrapper)
             } else if let bundledURL = Bundle.main.url(forResource: "Delta", withExtension: "usdz"),
                       let model = try? SCNScene(url: bundledURL, options: nil) {
                 let wrapper = SCNNode()
@@ -278,8 +282,43 @@ struct PetSceneView: NSViewRepresentable {
             }
         }
 
+        /// SceneKit autoplays the USDZ's baked walk. Take it off the skeleton so it only
+        /// plays in the walk state, and hold the standing pose otherwise.
+        private func bindRodinWalk(in root: SCNNode) {
+            root.enumerateHierarchy { node, _ in
+                for key in node.animationKeys {
+                    if rodinWalk == nil, let player = node.animationPlayer(forKey: key) {
+                        let animation = player.animation
+                        animation.repeatCount = .greatestFiniteMagnitude
+                        animation.blendInDuration = 0.25
+                        rodinWalk = (node, animation)
+                    }
+                    node.removeAnimation(forKey: key)
+                }
+            }
+            resetToBindPose(in: root)
+        }
+
+        /// The USDZ's rest pose is a walk frame, so stand the bones back in the pose
+        /// the mesh was bound in.
+        private func resetToBindPose(in root: SCNNode) {
+            guard let skinner = root.childNodes(passingTest: { node, _ in node.skinner != nil }).first?.skinner,
+                  let inverseBinds = skinner.boneInverseBindTransforms?.map(\.scnMatrix4Value)
+            else { return }
+            let bones = skinner.bones
+            for (index, bone) in bones.enumerated() {
+                let bind = SCNMatrix4Invert(inverseBinds[index])
+                if let parent = bones.firstIndex(where: { $0 === bone.parent }) {
+                    bone.transform = SCNMatrix4Mult(bind, inverseBinds[parent])
+                } else {
+                    bone.transform = bind
+                }
+            }
+        }
+
         private func animateRodin(_ behavior: PetBehavior) {
             actor.removeAllActions()
+            rodinWalk?.node.removeAnimation(forKey: rodinWalkKey, blendOutDuration: 0.25)
             waterBowl?.removeAllActions()
             waterRipple?.removeAllActions()
             SCNTransaction.begin()
@@ -300,10 +339,12 @@ struct PetSceneView: NSViewRepresentable {
             case .idle:
                 actor.runAction(breathe, forKey: "breathe")
             case .walk:
-                actor.runAction(.repeatForever(.sequence([
-                    .moveBy(x: 0, y: 0.045, z: 0, duration: 0.27),
-                    .moveBy(x: 0, y: -0.045, z: 0, duration: 0.27)
-                ])), forKey: "walk")
+                // The baked loop already includes the body bob.
+                if let rodinWalk {
+                    let player = SCNAnimationPlayer(animation: rodinWalk.animation)
+                    rodinWalk.node.addAnimationPlayer(player, forKey: rodinWalkKey)
+                    player.play()
+                }
             case .rest:
                 let turn = SCNAction.rotateBy(x: 0, y: 2 * .pi, z: 0, duration: 1.2)
                 turn.timingMode = .easeInEaseOut
