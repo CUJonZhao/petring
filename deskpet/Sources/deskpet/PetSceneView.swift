@@ -6,8 +6,8 @@ struct PetSceneView: NSViewRepresentable {
     let behavior: PetBehavior
     let modelURL: URL?
     let builtInModel: BuiltInPetModel
-    /// Increases each time the control panel asks to see the belly-up sleeping pose.
-    var bellyUpRequest = 0
+    /// Changes each time the control panel asks to see one of the occasional motions.
+    var extraRequest: PetExtraRequest?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -18,7 +18,7 @@ struct PetSceneView: NSViewRepresentable {
         view.autoenablesDefaultLighting = false
         view.rendersContinuously = true
         context.coordinator.load(into: view, modelURL: modelURL, builtInModel: builtInModel)
-        context.coordinator.bellyUpRequest = bellyUpRequest
+        context.coordinator.extraRequest = extraRequest
         context.coordinator.animate(behavior)
         return view
     }
@@ -28,9 +28,9 @@ struct PetSceneView: NSViewRepresentable {
             context.coordinator.loadedBuiltInModel != builtInModel {
             context.coordinator.load(into: view, modelURL: modelURL, builtInModel: builtInModel)
         }
-        if context.coordinator.bellyUpRequest != bellyUpRequest {
-            context.coordinator.bellyUpRequest = bellyUpRequest
-            context.coordinator.showBellyUp()
+        if context.coordinator.extraRequest != extraRequest {
+            context.coordinator.extraRequest = extraRequest
+            if let extraRequest { context.coordinator.show(extraRequest.extra) }
         }
         context.coordinator.animate(behavior)
     }
@@ -38,7 +38,7 @@ struct PetSceneView: NSViewRepresentable {
     final class Coordinator {
         var loadedModelURL: URL?
         var loadedBuiltInModel: BuiltInPetModel?
-        var bellyUpRequest = 0
+        var extraRequest: PetExtraRequest?
         private var lastBehavior: PetBehavior?
         private var actor = SCNNode()
         private var isRodinModel = false
@@ -55,25 +55,47 @@ struct PetSceneView: NSViewRepresentable {
             case belly
             case bellyOut = "belly_out"
             case drinkIn = "drink_in"
+            case drinkOut = "drink_out"
+            case sitIn = "sit_in"
+            case sit
+            case sitOut = "sit_out"
+            case stretch, shake, tilt
 
             var loops: Bool {
                 switch self {
-                case .walk, .idle, .rest, .belly, .drink, .bark: true
+                case .walk, .idle, .rest, .belly, .drink, .bark, .sit: true
                 case .bedLeft1, .bedLeft2, .bedRight1, .bedRight2, .restOut,
-                     .bellyIn, .bellyOut, .drinkIn: false
+                     .bellyIn, .bellyOut, .drinkIn, .drinkOut, .sitIn, .sitOut,
+                     .stretch, .shake, .tilt: false
                 }
             }
 
             static let bedtime: [RodinClip] = [.bedLeft1, .bedLeft2, .bedRight1, .bedRight2]
         }
+        /// A held pose, with the clips that bring Delta back onto all fours.
+        private enum RodinPosture {
+            case standing, sitting, drinking, asleep, bellyUp
+
+            var exits: [RodinClip] {
+                switch self {
+                case .standing: []
+                case .sitting: [.sitOut]
+                case .drinking: [.drinkOut]
+                case .asleep: [.restOut]
+                case .bellyUp: [.bellyOut, .restOut]
+                }
+            }
+        }
         private var rodinSkeleton: SCNNode?
         private var rodinClips: [RodinClip: SCNAnimation] = [:]
         private var rodinClipCount = 0
         private var rodinIsLow = false
-        private var rodinIsAsleep = false
-        private var rodinIsBellyUp = false
-        private var rodinRisesAt: Date?
-        private var rodinWakesAt = Date.distantPast
+        private var rodinPosture = RodinPosture.standing
+        private var rodinExits: [(clip: RodinClip, at: Date)] = []
+        private var rodinStandsAt = Date.distantPast
+        private var rodinBusyUntil = Date.distantPast
+        private var rodinNextExtra: PetExtra?
+        private var rodinLastExtra: PetExtra?
         private var head: SCNNode?
         private var tail: SCNNode?
         private var tongue: SCNNode?
@@ -96,10 +118,12 @@ struct PetSceneView: NSViewRepresentable {
             rodinSkeleton = nil
             rodinClips = [:]
             rodinIsLow = false
-            rodinIsAsleep = false
-            rodinIsBellyUp = false
-            rodinRisesAt = nil
-            rodinWakesAt = .distantPast
+            rodinPosture = .standing
+            rodinExits = []
+            rodinStandsAt = .distantPast
+            rodinBusyUntil = .distantPast
+            rodinNextExtra = nil
+            rodinLastExtra = nil
             head = nil
             tail = nil
             tongue = nil
@@ -410,14 +434,14 @@ struct PetSceneView: NSViewRepresentable {
             actor.removeAllActions()
             waterBowl?.removeAllActions()
             waterRipple?.removeAllActions()
-            SCNTransaction.begin()
-            SCNTransaction.animationDuration = 0.25
-            actor.position = SCNVector3Zero
-            actor.eulerAngles = SCNVector3Zero
-            waterBowl?.opacity = 0
             waterRipple?.opacity = 0
             waterRipple?.scale = SCNVector3(0.45, 0.45, 0.45)
-            SCNTransaction.commit()
+            // Let the head leave the bowl before it goes.
+            waterBowl?.runAction(.sequence([.wait(duration: 0.35), .fadeOut(duration: 0.5)]), forKey: "bowl")
+        }
+
+        private func rodinDuration(_ clip: RodinClip) -> TimeInterval {
+            rodinClips[clip]?.duration ?? 0
         }
 
         private func animateRodin(_ behavior: PetBehavior) {
@@ -426,29 +450,36 @@ struct PetSceneView: NSViewRepresentable {
             let fade = rodinIsLow ? 0.7 : 0.3
             rodinIsLow = false
 
-            if rodinIsAsleep {
-                // Roll back over if needed, then sit up and stand before doing anything else.
-                rodinIsAsleep = false
-                var rises = Date()
-                if rodinIsBellyUp {
-                    rodinIsBellyUp = false
-                    playRodin(.bellyOut, fade: 0.4)
-                    rises.addTimeInterval(2.2)
-                }
-                rodinRisesAt = rises
-                rodinWakesAt = rises.addingTimeInterval(1.9)
+            if behavior != .idle {
+                rodinNextExtra = nil
+            } else if rodinNextExtra == nil, rodinPosture == .asleep || rodinPosture == .bellyUp {
+                rodinNextExtra = .stretch   // the first thing after a nap
             }
-            if let rises = rodinRisesAt {
-                let rise = { [weak self] in
-                    self?.rodinRisesAt = nil
-                    self?.playRodin(.restOut, fade: 0.2)
+            if rodinPosture != .standing {
+                // Get back onto all fours before doing anything else.
+                var start = max(Date(), rodinBusyUntil)
+                rodinExits = []
+                for clip in rodinPosture.exits {
+                    rodinExits.append((clip: clip, at: start))
+                    start.addTimeInterval(max(0, rodinDuration(clip) - 0.1))
                 }
-                let wait = rises.timeIntervalSinceNow
-                if wait > 0 { afterRodin(wait, rise) } else { rise() }
+                rodinStandsAt = start
+                rodinPosture = .standing
             }
-            let waking = rodinWakesAt.timeIntervalSinceNow
-            if waking > 0 {
-                afterRodin(waking) { [weak self] in self?.startRodin(behavior, fade: 0.3) }
+            rodinBusyUntil = .distantPast
+            // Exits still to come survive another change of state on the way up.
+            for exit in rodinExits {
+                let begin: () -> Void = { [weak self] in
+                    guard let self else { return }
+                    self.rodinExits.removeAll { $0.at == exit.at }
+                    self.playRodin(exit.clip, fade: 0.3)
+                }
+                let wait = exit.at.timeIntervalSinceNow
+                if wait > 0 { afterRodin(wait, begin) } else { begin() }
+            }
+            let rising = rodinStandsAt.timeIntervalSinceNow
+            if rising > 0 {
+                afterRodin(rising) { [weak self] in self?.startRodin(behavior, fade: 0.3) }
             } else {
                 startRodin(behavior, fade: fade)
             }
@@ -457,7 +488,12 @@ struct PetSceneView: NSViewRepresentable {
         private func startRodin(_ behavior: PetBehavior, fade: TimeInterval) {
             switch behavior {
             case .idle:
-                playRodin(.idle, fade: fade)
+                if let extra = rodinNextExtra {
+                    rodinNextExtra = nil
+                    passTime(extra, fade: fade)
+                } else {
+                    idleRodin(fade: fade)
+                }
             case .walk:
                 playRodin(.walk, fade: fade)
             case .rest:
@@ -465,14 +501,18 @@ struct PetSceneView: NSViewRepresentable {
                 guard let clip = RodinClip.bedtime.randomElement() else { return }
                 playRodin(clip, fade: fade)
                 // The bedtime clip ends in the first frame of the sleeping loop.
-                afterRodin(rodinClips[clip]?.duration ?? 0) { [weak self] in
+                afterRodin(rodinDuration(clip)) { [weak self] in
                     self?.sleepRodin(fade: 0)
                 }
             case .drink:
                 rodinIsLow = true
                 waterBowl?.runAction(.fadeIn(duration: 0.25), forKey: "bowl")
                 playRodin(.drinkIn, fade: fade)
-                afterRodin(1.0) { [weak self] in self?.playRodin(.drink, fade: 0.2) }
+                afterRodin(1.0) { [weak self] in
+                    self?.rodinIsLow = false
+                    self?.rodinPosture = .drinking
+                    self?.playRodin(.drink, fade: 0.2)
+                }
                 waterRipple?.runAction(.sequence([
                     .wait(duration: 1.1),
                     .repeatForever(.sequence([
@@ -491,10 +531,60 @@ struct PetSceneView: NSViewRepresentable {
             }
         }
 
+        /// Stands about, and every so often finds something to do.
+        private func idleRodin(fade: TimeInterval) {
+            playRodin(.idle, fade: fade)
+            let choices: [PetExtra] = [.sit, .sit, .tilt, .tilt, .shake, .stretch]
+            guard let next = choices.filter({ $0 != rodinLastExtra }).randomElement() else { return }
+            afterRodin(TimeInterval.random(in: 20.0...45.0)) { [weak self] in
+                self?.passTime(next, fade: 0.3)
+            }
+        }
+
+        private func passTime(_ extra: PetExtra, fade: TimeInterval) {
+            let clip: RodinClip
+            switch extra {
+            case .sit: sitRodin(fade: fade); return
+            case .stretch: clip = .stretch
+            case .shake: clip = .shake
+            case .tilt: clip = .tilt
+            case .bellyUp: return
+            }
+            rodinLastExtra = extra
+            rodinIsLow = true
+            playRodin(clip, fade: fade)
+            afterRodin(rodinDuration(clip)) { [weak self] in
+                self?.rodinIsLow = false
+                self?.idleRodin(fade: 0.3)
+            }
+        }
+
+        private func sitRodin(fade: TimeInterval) {
+            let down = rodinDuration(.sitIn)
+            let up = down + TimeInterval.random(in: 20.0...45.0)
+            rodinLastExtra = .sit
+            rodinIsLow = true
+            playRodin(.sitIn, fade: fade)
+            afterRodin(down) { [weak self] in
+                self?.rodinIsLow = false
+                self?.rodinPosture = .sitting
+                self?.playRodin(.sit, fade: 0.3)
+            }
+            afterRodin(up) { [weak self] in
+                self?.rodinIsLow = true
+                self?.rodinPosture = .standing
+                self?.playRodin(.sitOut, fade: 0.3)
+            }
+            afterRodin(up + rodinDuration(.sitOut)) { [weak self] in
+                self?.rodinIsLow = false
+                self?.idleRodin(fade: 0.3)
+            }
+        }
+
         /// Sleeps on the paws, and now and then rolls belly up after at least half an hour.
         private func sleepRodin(fade: TimeInterval) {
-            rodinIsAsleep = true
-            rodinIsBellyUp = false
+            rodinIsLow = false
+            rodinPosture = .asleep
             playRodin(.rest, fade: fade)
             let minute: TimeInterval = 60
             let wait = TimeInterval.random(in: (30 * minute)...(45 * minute))
@@ -503,24 +593,38 @@ struct PetSceneView: NSViewRepresentable {
         }
 
         private func rollRodinOver(stay: TimeInterval) {
-            let rollDuration = 3.4
-            rodinIsBellyUp = true
+            let over = rodinDuration(.bellyIn)
+            let back = rodinDuration(.bellyOut)
+            rodinPosture = .bellyUp
             playRodin(.bellyIn, fade: 0.4)
-            afterRodin(rollDuration) { [weak self] in self?.playRodin(.belly, fade: 0) }
-            afterRodin(rollDuration + stay) { [weak self] in self?.playRodin(.bellyOut, fade: 0.4) }
-            afterRodin(rollDuration + stay + 2.2) { [weak self] in self?.sleepRodin(fade: 0.2) }
+            afterRodin(over) { [weak self] in self?.playRodin(.belly, fade: 0) }
+            afterRodin(over + stay) { [weak self] in
+                self?.rodinPosture = .asleep
+                self?.rodinBusyUntil = Date().addingTimeInterval(back)
+                self?.playRodin(.bellyOut, fade: 0.4)
+            }
+            afterRodin(over + stay + back) { [weak self] in self?.sleepRodin(fade: 0.2) }
         }
 
-        /// Control panel test: skip the bedtime routine and the half-hour wait.
-        func showBellyUp() {
-            guard isRodinModel, !rodinIsBellyUp else { return }
+        /// Control panel test: shows an occasional motion now instead of waiting for it.
+        func show(_ extra: PetExtra) {
+            guard isRodinModel else { return }
+            if extra != .bellyUp {
+                rodinNextExtra = extra
+                lastBehavior = .idle
+                animateRodin(.idle)
+                return
+            }
+            guard rodinPosture != .bellyUp else { return }
+            // Skip the bedtime routine and the half-hour wait.
             clearRodinStage()
-            let wasAsleep = rodinIsAsleep
+            let wasAsleep = rodinPosture == .asleep
             lastBehavior = .rest
             rodinIsLow = false
-            rodinIsAsleep = true
-            rodinRisesAt = nil
-            rodinWakesAt = .distantPast
+            rodinPosture = .asleep
+            rodinExits = []
+            rodinStandsAt = .distantPast
+            rodinNextExtra = nil
             if !wasAsleep { playRodin(.rest, fade: 0.6) }
             afterRodin(wasAsleep ? 0 : 0.9) { [weak self] in self?.rollRodinOver(stay: 15) }
         }

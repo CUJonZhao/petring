@@ -1,4 +1,4 @@
-"""Bake Delta's idle, bedtime, sleep, drink and bark clips for the rigged Rodin model.
+"""Bake Delta's idle, bedtime, sleep, drink, bark and pastime clips for the rigged Rodin model.
 
 Run from deskpet/ with Blender 5.2+:
   blender --background --python scripts/animate_rodin_model.py -- \
@@ -247,8 +247,44 @@ def bark(t):   # 1.6 s loop: two barks from a closed mouth, then a pause
     k=lambda a:bump(t,a,a+.05,a+.10,a+.19);d=k(.08)+k(.36);wind=bump(t,.0,.05,.06,.10)+bump(t,.28,.33,.34,.38)
     return dict(move=V((0,-.022*d+.008*wind,-.008*d)),spine=pitch(-1*d),chest=pitch(-1.5*d+1*wind),neck=yaw(5)@pitch(-8*d+3*wind+2),
         head=yaw(12)@pitch(-14*d+5*wind+3),jaw=25-38*d,**tail(7,t*2,-14))
+# Small things Delta does when left idle, and tidier ways out of a pose.
+def look(y,tilt=0,nod=0):   # turn the head by y (+ is toward the viewer), then tilt it about the nose
+    Q=yaw(y);n=Q@FU;return Quaternion(n,math.radians(tilt))@Quaternion(UP.cross(n)*-1,math.radians(-nod))@Q
+def headtilt(t):   # 3.6 s: mouth closes, looks at you, tips the head one way and then the other
+    s=3.6*t;a=win(s,0,.55)*(1-win(s,2.95,3.55));x=23*win(s,.45,.8)-43*win(s,1.65,2.05)+20*win(s,2.8,3.2);b=S(s/3)
+    return dict(neck=yaw(9*a)@roll(.25*x)@pitch(3*a-b),head=look(30*a,x,2*a),chest=pitch(-.7*b),jaw=4*(1-a)+25*a,lids=blink(t,.13,.5,.88),**tail(9,t*3.6*1.0))
+def shake(t):   # 1.9 s: a shake that starts at the head and runs out through the tail
+    s=1.9*t
+    def w(lag,amp): return amp*win(s,.15+lag,.42+lag)*(1-win(s,1.05+lag,1.45+lag))*S((s-lag)*4.6)
+    a=win(s,0,.3)*(1-win(s,1.4,1.9))
+    return dict(move=V((0,0,-.02*a)),hips=roll(w(.18,5)),spine=roll(w(.13,8)),chest=roll(w(.08,11))@pitch(3*a),neck=roll(w(.04,19))@pitch(16*a),
+        head=roll(w(0,25))@pitch(16*a)@yaw(46*a),tail1=yaw(w(.24,16)),tail2=yaw(w(.29,24)),tail3=yaw(w(.34,30)),jaw=4+21*a,lids=win(s,.12,.22)*(1-win(s,1.35,1.5)))
+BOW=dict(move=V((0,.10,-.05)),hips=pitch(17),spine=pitch(22),chest=pitch(24),neck=yaw(10)@pitch(2),head=look(28,0,8),
+    tail1=pitch(24),tail2=pitch(30),tail3=pitch(26),legs=dict(fl=(V((.01,-.17,-.03)),pitch(-10),0),fr=(V((-.01,-.13,-.03)),pitch(-10),0),hl=(V(),I,0),hr=(V(),I,0)))
+def bow(t):   # 4.6 s: walks the paws forward, sinks into a long stretch with a yawn, and comes back up
+    s=4.6*t;out=win(s,2.95,4.2)
+    d=dict(fl=win(s,.62,1.07),fr=win(s,.36,.81));u=dict(fl=win(s,3.05,3.5),fr=win(s,3.35,3.8))
+    p=lerp(dict(jaw=4),dict(BOW,jaw=25),lambda k:d[k]*(1-u[k]) if k in d else win(s,.25,1.45)*(1-out))
+    for k in d:
+        o,q,y=p['legs'][k];p['legs'][k]=(o+V((0,0,.04*(math.sin(math.pi*d[k])+math.sin(math.pi*u[k])))),q,y)
+    y=win(s,1.35,1.85)*(1-win(s,2.6,3.0));p['jaw']=p['jaw']*(1-y)-13*y;p['head']=pitch(-15*y)@p['head'];p['neck']=pitch(-7*y)@p['neck']
+    p['chest']=pitch(3*y)@p['chest'];p['lids']=max(win(s,1.45,1.75)*(1-win(s,2.7,2.95)),blink(t,.75));return p
+SITTING=dict(SIT,neck=yaw(8)@pitch(6),head=look(26,0,4),jaw=25)
+def sit_at(t): return lerp(dict(jaw=4),SITTING,lambda k:win(t,*dict(hl=(.1,.85),hr=(.18,.95),move=(0,.95),hips=(0,.9),neck=(.15,1),head=(.15,1),jaw=(.05,.5)).get(k,(0,1))))
+def sit_in(t): return sit_at(t)
+def sit_out(t): return sit_at(1-t)
+def sit(t):   # 12 s loop: watches you, looks off to the side, tips the head, pants a little, sweeps the tail
+    b=.5-.5*math.cos(2*math.pi*t*4);g=bump(t,.22,.27,.42,.47);x=bump(t,.58,.61,.70,.73);pant=bump(t,.76,.80,.94,.98)
+    p=dict(SITTING);p['chest']=pitch(-1.1*b)@SIT['chest'];p['neck']=yaw(8-14*g)@pitch(6-.5*b)
+    p['head']=look(26-34*g+4*x,15*x,4-.5*b);p['jaw']=25-pant*(17+3*S(t*36));p['lids']=blink(t,.09,.25,.53,.74)
+    for i in (1,2,3): p[f'tail{i}']=yaw((3+3*i)*S(t*4-.06*i)*(.35+.65*(1-g)))@SIT[f'tail{i}']
+    return p
+def drink_out(t):   # 1.5 s: lifts the head from the bowl and licks its lips
+    s=1.5*t;p=lerp(dict(DRINK,jaw=18),dict(jaw=4),lambda k:win(s,.05,.85) if k in('neck','head') else win(s,0,1.0))
+    p['jaw']=18+7*win(s,0,.3)-21*win(s,1.3,1.5)-12*(bump(s,.5,.6,.64,.76)+bump(s,.84,.94,.98,1.1));return p
 # name: (function, seconds, loops)
-CLIPS=dict(idle=(idle,6,True),rest=(rest,4.4,True),rest_out=(rest_out,2.0,False),belly_in=(belly_in,3.4,False),belly=(belly,8,True),belly_out=(belly_out,2.2,False),drink_in=(drink_in,1.0,False),drink=(drink,1.6,True),bark=(bark,1.6,True))
+CLIPS=dict(idle=(idle,6,True),rest=(rest,4.4,True),rest_out=(rest_out,2.0,False),belly_in=(belly_in,3.4,False),belly=(belly,8,True),belly_out=(belly_out,2.2,False),drink_in=(drink_in,1.0,False),drink=(drink,1.6,True),drink_out=(drink_out,1.5,False),tilt=(headtilt,3.6,False),shake=(shake,1.9,False),stretch=(bow,4.6,False),
+    sit_in=(sit_in,1.3,False),sit=(sit,12,True),sit_out=(sit_out,1.2,False),bark=(bark,1.6,True))
 for _side,_word in ((1,'left'),(-1,'right')):
     for _turns in (1,2):
         CLIPS[f'bed_{_word}_{_turns}']=((lambda t,a=_side,n=_turns:bed(t*bed_seconds(n),a,n)),bed_seconds(_turns),False)

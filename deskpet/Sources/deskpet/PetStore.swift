@@ -29,6 +29,31 @@ enum PetBehavior: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Motions that turn up by themselves inside a behavior; the control panel can show them at once.
+enum PetExtra: String, CaseIterable, Identifiable {
+    case sit, stretch, shake, tilt, bellyUp
+
+    var id: String { rawValue }
+
+    /// The behavior the motion belongs to.
+    var behavior: PetBehavior { self == .bellyUp ? .rest : .idle }
+
+    var title: String {
+        switch self {
+        case .sit: "坐下看你"
+        case .stretch: "伸懒腰打哈欠"
+        case .shake: "抖毛"
+        case .tilt: "歪头"
+        case .bellyUp: "翻肚皮睡"
+        }
+    }
+}
+
+struct PetExtraRequest: Equatable {
+    let id: Int
+    let extra: PetExtra
+}
+
 enum BuiltInPetModel: String, Codable {
     case rodin, animated
 }
@@ -71,7 +96,7 @@ final class PetStore: ObservableObject {
     @Published private(set) var modelURL: URL?
     @Published private(set) var builtInModel: BuiltInPetModel = .rodin
     @Published private(set) var behavior: PetBehavior = .idle
-    @Published private(set) var bellyUpRequest = 0
+    @Published private(set) var extraRequest: PetExtraRequest?
     @Published private(set) var lastEventAt: Date?
     @Published private(set) var eventSource = "演示模式"
     @Published private(set) var connectionStatus = "未连接"
@@ -171,10 +196,10 @@ final class PetStore: ObservableObject {
         accept(state: state, source: "演示模式", at: Date())
     }
 
-    /// Shows the belly-up sleeping pose at once; in normal use it appears after half an hour asleep.
-    func simulateBellyUp() {
-        simulate(.rest)
-        bellyUpRequest += 1
+    /// Shows an occasional motion at once instead of waiting for it to turn up.
+    func simulateExtra(_ extra: PetExtra) {
+        simulate(extra.behavior)
+        extraRequest = PetExtraRequest(id: (extraRequest?.id ?? 0) + 1, extra: extra)
     }
 
     func connect() {

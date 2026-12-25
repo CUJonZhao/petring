@@ -27,7 +27,7 @@ struct ControlView: View {
                         Text("桌宠预览").font(.headline)
                         PetSceneView(behavior: store.behavior, modelURL: store.modelURL,
                                      builtInModel: store.builtInModel,
-                                     bellyUpRequest: store.bellyUpRequest)
+                                     extraRequest: store.extraRequest)
                             .frame(width: 250, height: 230)
                             .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
                         Label(store.behavior.title, systemImage: store.behavior.symbol)
@@ -59,16 +59,24 @@ struct ControlView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .buttonStyle(.bordered)
-                            Button {
-                                store.simulateBellyUp()
-                            } label: {
-                                Label("测试：翻肚皮睡", systemImage: "arrow.triangle.2.circlepath")
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(store.modelURL != nil || store.builtInModel != .rodin)
-                            .help("睡着 30–45 分钟后会随机出现；这里立即播放，约 15 秒后翻回去继续睡")
                         }
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("细节动作").font(.headline)
+                            Text("待机时每 20–45 秒随机出现前四种；睡着 30–45 分钟后随机翻肚皮。点按钮可立即查看。")
+                                .font(.caption).foregroundStyle(.secondary)
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                                ForEach(PetExtra.allCases) { extra in
+                                    Button {
+                                        store.simulateExtra(extra)
+                                    } label: {
+                                        Text(extra.title)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        }
+                        .disabled(store.modelURL != nil || store.builtInModel != .rodin)
                         Divider()
                         Text("实时事件接口").font(.headline)
                         TextField("wss://你的服务地址/events", text: $store.streamURL)
