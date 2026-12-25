@@ -25,12 +25,14 @@ struct ControlView: View {
                 HStack(alignment: .top, spacing: 20) {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("桌宠预览").font(.headline)
-                        PetSceneView(behavior: store.behavior, modelURL: store.modelURL)
+                        PetSceneView(behavior: store.behavior, modelURL: store.modelURL,
+                                     builtInModel: store.builtInModel)
                             .frame(width: 250, height: 230)
                             .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
                         Label(store.behavior.title, systemImage: store.behavior.symbol)
                             .font(.subheadline.weight(.semibold))
-                        Text(store.modelURL == nil ? "当前为 Delta 风格化 3D 模型" : "当前使用导入的 3D 模型")
+                        Text(store.modelURL != nil ? "当前使用导入的 3D 模型" :
+                             store.builtInModel == .rodin ? "当前为写实 Delta（Rodin）" : "当前为动画 Delta（原版）")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     .frame(width: 260, alignment: .leading)
@@ -68,7 +70,7 @@ struct ControlView: View {
                             Text(store.connectionStatus)
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        Text("事件格式：{\"state\":\"walk\",\"confidence\":0.9}；支持 idle、rest、walk、drink、bark、unknown。设备消息超过 15 秒未更新时显示无法判断。")
+                        Text("事件协议 v1：需提供 device_id、sequence、observed_at、expires_at、source、state 和 confidence。支持 idle、rest、walk、drink、bark、unknown；事件过期或 15 秒无有效消息时显示无法判断，断线后自动重试。")
                             .font(.caption).foregroundStyle(.secondary)
                             .textSelection(.enabled)
                     }
@@ -130,13 +132,15 @@ struct ControlView: View {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("3D 模型").font(.title3.weight(.semibold))
-                        Text("内置模型参考 Delta 的照片手工制作，包含独立的头、腿、尾和面部节点。它仍是风格化模型；可导入 USDZ 继续替换和精修。")
+                        Text("写实 Delta 来自 Rodin，已压缩为约 10 万面；原版模型保留独立头、腿和尾巴节点，可展示完整分件动作。也可以导入自己的 USDZ。")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Button("导入 USDZ") { pickModel() }
-                    Button("使用内置 Delta 模型") { store.useDemoModel() }
-                        .disabled(store.modelURL == nil)
+                    Button("使用写实 Delta") { store.useBuiltInModel(.rodin) }
+                        .disabled(store.modelURL == nil && store.builtInModel == .rodin)
+                    Button("使用动画 Delta") { store.useBuiltInModel(.animated) }
+                        .disabled(store.modelURL == nil && store.builtInModel == .animated)
                 }
             }
             .padding(28)

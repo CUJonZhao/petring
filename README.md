@@ -3,6 +3,10 @@
 This repository contains the working files for Delta's rest/activity prototype,
 including hardware, enclosure CAD, ESP32 firmware and experiment reports.
 
+The separate [DeskPet macOS prototype](deskpet/README.md) turns validated behavior
+events into a desktop companion. Its local event protocol and reconnect behavior
+were updated on 2026-12-25; the collar is not yet a live event source.
+
 The current Stage 1B goal is to record IMU activity offline, review complete
 sessions in a phone browser, and sync them automatically to a private website
 after the board returns to home Wi-Fi. A harness-mounted walking monitor is being explored

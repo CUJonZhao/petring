@@ -45,7 +45,7 @@ Delta 身上的 IMU／可选传感器
 
 已有 ESP32 Feather/HUZZAH32 V2、LSM6DSOX、供电和记录固件可作为数据采集起点。现有固件主要做离家记录与回家上传；本项目需要新增**家中在线事件通道**。初版在 Delta 处于家中 Wi-Fi 覆盖时由设备直接发小型状态事件；若后续改用低功耗 BLE 项圈，家中需有持续在线的手机或网关转发。不要把 BLE 与公网连接混为一谈。
 
-桌宠现有 JSON 原型为 `state`、`confidence`、`timestamp`。正式协议再加入 `device_id`、单调递增的 `sequence`、`observed_at`、`expires_at` 和 `source`，并明确时钟不同步、重发、乱序及撤销旧状态的规则。真实远程连接必须有设备配对、访问控制和 TLS；可观察事件优先于连续上传原始 IMU 或音频。
+桌宠最初的 JSON 原型为 `state`、`confidence`、`timestamp`。2026-12-25 的本地协议 v1 已加入 `device_id`、单调递增的 `sequence`、`observed_at`、`expires_at` 和 `source`，并拒绝过期及乱序事件；见 [README](README.md#event-contract)。真实远程连接仍需设备配对、访问控制和 TLS；可观察事件优先于连续上传原始 IMU 或音频。
 
 ## 5. 模型与动作制作路线
 

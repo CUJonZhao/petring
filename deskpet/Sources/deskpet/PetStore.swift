@@ -29,6 +29,10 @@ enum PetBehavior: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum BuiltInPetModel: String, Codable {
+    case rodin, animated
+}
+
 enum PhotoAngle: String, Codable, CaseIterable, Identifiable {
     case front, fullBodyFront, left, right, back, standing, resting, detail
 
@@ -54,15 +58,10 @@ struct PetPhoto: Codable, Identifiable {
     let addedAt: Date
 }
 
-struct PetEvent: Decodable {
-    let state: PetBehavior
-    let confidence: Double?
-    let timestamp: Date?
-}
-
 private struct SavedSettings: Codable {
     var photos: [PetPhoto] = []
     var modelFilename: String? = nil
+    var builtInModel: BuiltInPetModel? = nil
     var streamURL: String = ""
 }
 
@@ -70,10 +69,12 @@ private struct SavedSettings: Codable {
 final class PetStore: ObservableObject {
     @Published private(set) var photos: [PetPhoto] = []
     @Published private(set) var modelURL: URL?
+    @Published private(set) var builtInModel: BuiltInPetModel = .rodin
     @Published private(set) var behavior: PetBehavior = .idle
     @Published private(set) var lastEventAt: Date?
     @Published private(set) var eventSource = "演示模式"
     @Published private(set) var connectionStatus = "未连接"
+    @Published private(set) var isStreamDriven = false
     @Published var streamURL = ""
     @Published var errorMessage: String?
 
@@ -81,6 +82,7 @@ final class PetStore: ObservableObject {
     private let settingsURL: URL
     private var stream: PetEventStream?
     private var stalenessTimer: Timer?
+    private var eventExpiresAt: Date?
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -102,6 +104,7 @@ final class PetStore: ObservableObject {
            let saved = try? decoder.decode(SavedSettings.self, from: data) {
             photos = saved.photos
             streamURL = saved.streamURL
+            builtInModel = saved.builtInModel ?? .rodin
             if let filename = saved.modelFilename {
                 let url = dataDirectory.appendingPathComponent(filename)
                 if FileManager.default.fileExists(atPath: url.path) { modelURL = url }
@@ -155,12 +158,15 @@ final class PetStore: ObservableObject {
         }
     }
 
-    func useDemoModel() {
+    func useBuiltInModel(_ model: BuiltInPetModel) {
+        builtInModel = model
         modelURL = nil
         save()
     }
 
     func simulate(_ state: PetBehavior) {
+        isStreamDriven = false
+        eventExpiresAt = nil
         accept(state: state, source: "演示模式", at: Date())
     }
 
@@ -171,17 +177,27 @@ final class PetStore: ObservableObject {
         }
         disconnect()
         save()
+        isStreamDriven = true
+        behavior = .unknown
+        lastEventAt = nil
+        eventExpiresAt = nil
         connectionStatus = "连接中"
         let client = PetEventStream()
-        client.onEvent = { [weak self] event in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                if let confidence = event.confidence, confidence < 0.6 { return }
-                self.accept(state: event.state, source: "实时设备", at: Date())
-            }
+        client.onEvent = { [weak self, weak client] event, receivedAt in
+            guard let self, self.stream === client else { return }
+            self.isStreamDriven = true
+            self.eventExpiresAt = event.expiresAt
+            self.accept(state: event.state,
+                        source: event.source == "simulator" ? "模拟网关" : "实时设备",
+                        at: receivedAt)
         }
-        client.onStatus = { [weak self] status in
-            Task { @MainActor [weak self] in self?.connectionStatus = status }
+        client.onStatus = { [weak self, weak client] status in
+            guard let self, self.stream === client else { return }
+            self.connectionStatus = status
+        }
+        client.onUnavailable = { [weak self, weak client] in
+            guard let self, self.stream === client else { return }
+            if self.isStreamDriven { self.behavior = .unknown }
         }
         stream = client
         client.connect(to: url)
@@ -191,7 +207,9 @@ final class PetStore: ObservableObject {
         stream?.disconnect()
         stream = nil
         connectionStatus = "未连接"
-        if eventSource == "实时设备" { behavior = .unknown }
+        if isStreamDriven { behavior = .unknown }
+        isStreamDriven = false
+        eventExpiresAt = nil
     }
 
     private func accept(state: PetBehavior, source: String, at date: Date) {
@@ -201,13 +219,17 @@ final class PetStore: ObservableObject {
     }
 
     private func checkStaleness() {
-        guard eventSource == "实时设备", let lastEventAt else { return }
-        if Date().timeIntervalSince(lastEventAt) > 15 { behavior = .unknown }
+        guard isStreamDriven, let lastEventAt else { return }
+        let now = Date()
+        if now.timeIntervalSince(lastEventAt) > 15 || now >= (eventExpiresAt ?? .distantPast) {
+            behavior = .unknown
+        }
     }
 
     private func save() {
         let saved = SavedSettings(photos: photos,
                                   modelFilename: modelURL?.lastPathComponent,
+                                  builtInModel: builtInModel,
                                   streamURL: streamURL)
         do {
             let encoder = JSONEncoder()

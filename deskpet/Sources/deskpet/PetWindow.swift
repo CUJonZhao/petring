@@ -50,13 +50,14 @@ private struct PetOverlayView: View {
     var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
-            PetSceneView(behavior: store.behavior, modelURL: store.modelURL)
+            PetSceneView(behavior: store.behavior, modelURL: store.modelURL,
+                         builtInModel: store.builtInModel)
                 .frame(width: 250, height: 235)
                 .contentShape(Rectangle())
             HStack(spacing: 6) {
                 Image(systemName: store.behavior.symbol)
                 Text(store.behavior.title)
-                if store.eventSource == "实时设备", store.lastEventAt != nil {
+                if store.isStreamDriven, store.lastEventAt != nil {
                     Text("· \(store.lastEventAt!, style: .relative)前")
                 }
             }

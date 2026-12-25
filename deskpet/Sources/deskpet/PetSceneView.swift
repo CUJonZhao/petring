@@ -5,6 +5,7 @@ import SwiftUI
 struct PetSceneView: NSViewRepresentable {
     let behavior: PetBehavior
     let modelURL: URL?
+    let builtInModel: BuiltInPetModel
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -14,22 +15,26 @@ struct PetSceneView: NSViewRepresentable {
         view.allowsCameraControl = false
         view.autoenablesDefaultLighting = false
         view.rendersContinuously = true
-        context.coordinator.load(into: view, modelURL: modelURL)
+        context.coordinator.load(into: view, modelURL: modelURL, builtInModel: builtInModel)
         context.coordinator.animate(behavior)
         return view
     }
 
     func updateNSView(_ view: SCNView, context: Context) {
-        if context.coordinator.loadedModelURL != modelURL {
-            context.coordinator.load(into: view, modelURL: modelURL)
+        if context.coordinator.loadedModelURL != modelURL ||
+            context.coordinator.loadedBuiltInModel != builtInModel {
+            context.coordinator.load(into: view, modelURL: modelURL, builtInModel: builtInModel)
         }
         context.coordinator.animate(behavior)
     }
 
     final class Coordinator {
         var loadedModelURL: URL?
+        var loadedBuiltInModel: BuiltInPetModel?
         private var lastBehavior: PetBehavior?
         private var actor = SCNNode()
+        private var isRodinModel = false
+        private var rodinScale: CGFloat = 1
         private var head: SCNNode?
         private var tail: SCNNode?
         private var tongue: SCNNode?
@@ -43,9 +48,12 @@ struct PetSceneView: NSViewRepresentable {
         private var rigKnees: [SCNNode] = []
         private var rigJaw: SCNNode?
 
-        func load(into view: SCNView, modelURL: URL?) {
+        func load(into view: SCNView, modelURL: URL?, builtInModel: BuiltInPetModel) {
             loadedModelURL = modelURL
+            loadedBuiltInModel = builtInModel
             lastBehavior = nil
+            isRodinModel = false
+            rodinScale = 1
             head = nil
             tail = nil
             tongue = nil
@@ -66,6 +74,18 @@ struct PetSceneView: NSViewRepresentable {
             if let modelURL, let model = try? SCNScene(url: modelURL, options: nil) {
                 for child in model.rootNode.childNodes { actor.addChildNode(child.clone()) }
                 actor.scale = SCNVector3(0.8, 0.8, 0.8)
+            } else if modelURL == nil, builtInModel == .rodin,
+                      let bundledURL = Bundle.main.url(forResource: "Delta-Rodin", withExtension: "usdz"),
+                      let model = try? SCNScene(url: bundledURL, options: nil) {
+                let wrapper = SCNNode()
+                wrapper.name = "rodin_coordinate_conversion"
+                wrapper.eulerAngles.x = -.pi / 2
+                for child in model.rootNode.childNodes { wrapper.addChildNode(child.clone()) }
+                actor.addChildNode(wrapper)
+                let (minimum, maximum) = model.rootNode.boundingBox
+                rodinScale = 1.3 / max(0.01, maximum.z - minimum.z)
+                actor.scale = SCNVector3(rodinScale, rodinScale, rodinScale)
+                isRodinModel = true
             } else if let bundledURL = Bundle.main.url(forResource: "Delta", withExtension: "usdz"),
                       let model = try? SCNScene(url: bundledURL, options: nil) {
                 let wrapper = SCNNode()
@@ -83,18 +103,20 @@ struct PetSceneView: NSViewRepresentable {
             let cameraNode = SCNNode()
             cameraNode.camera = SCNCamera()
             cameraNode.camera?.fieldOfView = 38
-            cameraNode.position = SCNVector3(2.15, 1.65, 4.15)
+            cameraNode.position = isRodinModel
+                ? SCNVector3(-1.65, 1.50, 3.35)
+                : SCNVector3(2.15, 1.65, 4.15)
             cameraNode.look(at: SCNVector3(0, 0.52, 0))
             scene.rootNode.addChildNode(cameraNode)
             let ambient = SCNNode()
             ambient.light = SCNLight()
             ambient.light?.type = .ambient
-            ambient.light?.intensity = 400
+            ambient.light?.intensity = isRodinModel ? 250 : 400
             scene.rootNode.addChildNode(ambient)
             let key = SCNNode()
             key.light = SCNLight()
             key.light?.type = .omni
-            key.light?.intensity = 620
+            key.light?.intensity = isRodinModel ? 400 : 620
             key.position = SCNVector3(-3, 5, 5)
             scene.rootNode.addChildNode(key)
             view.scene = scene
@@ -106,6 +128,10 @@ struct PetSceneView: NSViewRepresentable {
             lastBehavior = behavior
             if rigged {
                 animateDelta(behavior)
+                return
+            }
+            if isRodinModel {
+                animateRodin(behavior)
                 return
             }
             actor.removeAllActions()
@@ -249,6 +275,68 @@ struct PetSceneView: NSViewRepresentable {
             case .idle:
                 tail?.runAction(.repeatForever(tailWag))
             case .unknown: break
+            }
+        }
+
+        private func animateRodin(_ behavior: PetBehavior) {
+            actor.removeAllActions()
+            waterBowl?.removeAllActions()
+            waterRipple?.removeAllActions()
+            SCNTransaction.begin()
+            SCNTransaction.animationDuration = 0.25
+            actor.position = SCNVector3Zero
+            actor.eulerAngles = SCNVector3Zero
+            actor.scale = SCNVector3(rodinScale, rodinScale, rodinScale)
+            waterBowl?.opacity = 0
+            waterRipple?.opacity = 0
+            waterRipple?.scale = SCNVector3(0.45, 0.45, 0.45)
+            SCNTransaction.commit()
+
+            let breathe = SCNAction.repeatForever(.sequence([
+                .moveBy(x: 0, y: 0.012, z: 0, duration: 1.3),
+                .moveBy(x: 0, y: -0.012, z: 0, duration: 1.3)
+            ]))
+            switch behavior {
+            case .idle:
+                actor.runAction(breathe, forKey: "breathe")
+            case .walk:
+                actor.runAction(.repeatForever(.sequence([
+                    .moveBy(x: 0, y: 0.045, z: 0, duration: 0.27),
+                    .moveBy(x: 0, y: -0.045, z: 0, duration: 0.27)
+                ])), forKey: "walk")
+            case .rest:
+                let turn = SCNAction.rotateBy(x: 0, y: 2 * .pi, z: 0, duration: 1.2)
+                turn.timingMode = .easeInEaseOut
+                actor.runAction(.sequence([
+                    turn,
+                    .group([
+                        .move(to: SCNVector3(0, -0.17, 0), duration: 0.55),
+                        .rotateTo(x: 0.10, y: 0, z: 0, duration: 0.55)
+                    ]),
+                    breathe
+                ]), forKey: "rest")
+            case .drink:
+                waterBowl?.runAction(.fadeIn(duration: 0.25), forKey: "bowl")
+                actor.runAction(.group([
+                    .move(to: SCNVector3(0.42, 0, 0.30), duration: 1.1),
+                    .rotateTo(x: 0.18, y: 0.20, z: 0, duration: 1.1)
+                ]), forKey: "drink")
+                waterRipple?.runAction(.sequence([
+                    .wait(duration: 1.1),
+                    .repeatForever(.sequence([
+                        .group([.fadeIn(duration: 0.10), .scale(to: 1, duration: 0.42)]),
+                        .fadeOut(duration: 0.30),
+                        .scale(to: 0.45, duration: 0)
+                    ]))
+                ]), forKey: "ripple")
+            case .bark:
+                actor.runAction(.repeatForever(.sequence([
+                    .moveBy(x: 0, y: 0.055, z: 0, duration: 0.13),
+                    .moveBy(x: 0, y: -0.055, z: 0, duration: 0.18),
+                    .wait(duration: 0.38)
+                ])), forKey: "bark")
+            case .unknown:
+                break
             }
         }
 

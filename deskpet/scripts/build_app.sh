@@ -9,6 +9,7 @@ mkdir -p "$APP/Contents/MacOS"
 mkdir -p "$APP/Contents/Resources"
 cp .build/release/DeskPet "$APP/Contents/MacOS/DeskPet"
 cp Resources/Delta.usdz "$APP/Contents/Resources/Delta.usdz"
+cp Resources/Delta-Rodin.usdz "$APP/Contents/Resources/Delta-Rodin.usdz"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
