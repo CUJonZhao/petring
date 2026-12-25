@@ -51,7 +51,8 @@ private struct PetOverlayView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
             PetSceneView(behavior: store.behavior, modelURL: store.modelURL,
-                         builtInModel: store.builtInModel)
+                         builtInModel: store.builtInModel,
+                         bellyUpRequest: store.bellyUpRequest)
                 .frame(width: 250, height: 235)
                 .contentShape(Rectangle())
             HStack(spacing: 6) {

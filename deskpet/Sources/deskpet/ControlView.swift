@@ -26,7 +26,8 @@ struct ControlView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("桌宠预览").font(.headline)
                         PetSceneView(behavior: store.behavior, modelURL: store.modelURL,
-                                     builtInModel: store.builtInModel)
+                                     builtInModel: store.builtInModel,
+                                     bellyUpRequest: store.bellyUpRequest)
                             .frame(width: 250, height: 230)
                             .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
                         Label(store.behavior.title, systemImage: store.behavior.symbol)
@@ -58,6 +59,15 @@ struct ControlView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .buttonStyle(.bordered)
+                            Button {
+                                store.simulateBellyUp()
+                            } label: {
+                                Label("测试：翻肚皮睡", systemImage: "arrow.triangle.2.circlepath")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(store.modelURL != nil || store.builtInModel != .rodin)
+                            .help("睡着 30–45 分钟后会随机出现；这里立即播放，约 15 秒后翻回去继续睡")
                         }
                         Divider()
                         Text("实时事件接口").font(.headline)
@@ -132,7 +142,7 @@ struct ControlView: View {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("3D 模型").font(.title3.weight(.semibold))
-                        Text("写实 Delta 来自 Rodin，已压缩为约 10 万面，走路时有骨骼动画；原版模型保留独立头、腿和尾巴节点，可展示完整分件动作。也可以导入自己的 USDZ。")
+                        Text("写实 Delta 来自 Rodin，已压缩为约 10 万面，各状态都有骨骼动作；原版模型保留独立头、腿和尾巴节点，可展示完整分件动作。也可以导入自己的 USDZ。")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer()

@@ -6,6 +6,8 @@ struct PetSceneView: NSViewRepresentable {
     let behavior: PetBehavior
     let modelURL: URL?
     let builtInModel: BuiltInPetModel
+    /// Increases each time the control panel asks to see the belly-up sleeping pose.
+    var bellyUpRequest = 0
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -16,6 +18,7 @@ struct PetSceneView: NSViewRepresentable {
         view.autoenablesDefaultLighting = false
         view.rendersContinuously = true
         context.coordinator.load(into: view, modelURL: modelURL, builtInModel: builtInModel)
+        context.coordinator.bellyUpRequest = bellyUpRequest
         context.coordinator.animate(behavior)
         return view
     }
@@ -25,18 +28,52 @@ struct PetSceneView: NSViewRepresentable {
             context.coordinator.loadedBuiltInModel != builtInModel {
             context.coordinator.load(into: view, modelURL: modelURL, builtInModel: builtInModel)
         }
+        if context.coordinator.bellyUpRequest != bellyUpRequest {
+            context.coordinator.bellyUpRequest = bellyUpRequest
+            context.coordinator.showBellyUp()
+        }
         context.coordinator.animate(behavior)
     }
 
     final class Coordinator {
         var loadedModelURL: URL?
         var loadedBuiltInModel: BuiltInPetModel?
+        var bellyUpRequest = 0
         private var lastBehavior: PetBehavior?
         private var actor = SCNNode()
         private var isRodinModel = false
         private var rodinScale: CGFloat = 1
-        private var rodinWalk: (node: SCNNode, animation: SCNAnimation)?
-        private let rodinWalkKey = "rodinWalk"
+        private enum RodinClip: String, CaseIterable {
+            case walk, idle, rest, drink, bark
+            // Sniff round once or twice to either side, lie down and doze off, in one take.
+            case bedLeft1 = "bed_left_1"
+            case bedLeft2 = "bed_left_2"
+            case bedRight1 = "bed_right_1"
+            case bedRight2 = "bed_right_2"
+            case restOut = "rest_out"
+            case bellyIn = "belly_in"
+            case belly
+            case bellyOut = "belly_out"
+            case drinkIn = "drink_in"
+
+            var loops: Bool {
+                switch self {
+                case .walk, .idle, .rest, .belly, .drink, .bark: true
+                case .bedLeft1, .bedLeft2, .bedRight1, .bedRight2, .restOut,
+                     .bellyIn, .bellyOut, .drinkIn: false
+                }
+            }
+
+            static let bedtime: [RodinClip] = [.bedLeft1, .bedLeft2, .bedRight1, .bedRight2]
+        }
+        private var rodinSkeleton: SCNNode?
+        private var rodinClips: [RodinClip: SCNAnimation] = [:]
+        private var rodinClipCount = 0
+        private var rodinIsLow = false
+        private var rodinIsAsleep = false
+        private var rodinIsBellyUp = false
+        private var rodinRisesAt: Date?
+        private var rodinWakesAt = Date.distantPast
         private var head: SCNNode?
         private var tail: SCNNode?
         private var tongue: SCNNode?
@@ -56,7 +93,13 @@ struct PetSceneView: NSViewRepresentable {
             lastBehavior = nil
             isRodinModel = false
             rodinScale = 1
-            rodinWalk = nil
+            rodinSkeleton = nil
+            rodinClips = [:]
+            rodinIsLow = false
+            rodinIsAsleep = false
+            rodinIsBellyUp = false
+            rodinRisesAt = nil
+            rodinWakesAt = .distantPast
             head = nil
             tail = nil
             tongue = nil
@@ -89,7 +132,7 @@ struct PetSceneView: NSViewRepresentable {
                 rodinScale = 1.3 / max(0.01, maximum.z - minimum.z)
                 actor.scale = SCNVector3(rodinScale, rodinScale, rodinScale)
                 isRodinModel = true
-                bindRodinWalk(in: wrapper)
+                bindRodinClips(in: wrapper)
             } else if let bundledURL = Bundle.main.url(forResource: "Delta", withExtension: "usdz"),
                       let model = try? SCNScene(url: bundledURL, options: nil) {
                 let wrapper = SCNNode()
@@ -104,6 +147,11 @@ struct PetSceneView: NSViewRepresentable {
                 buildDemoDog(in: actor)
             }
             buildWaterBowl(in: scene.rootNode)
+            if isRodinModel {
+                // Under the muzzle in the baked drink pose, clear of the front paws.
+                waterBowl?.position = SCNVector3(-0.06, 0, 0.855)
+                waterBowl?.scale = SCNVector3(0.7, 0.7, 0.7)
+            }
             let cameraNode = SCNNode()
             cameraNode.camera = SCNCamera()
             cameraNode.camera?.fieldOfView = 38
@@ -282,21 +330,62 @@ struct PetSceneView: NSViewRepresentable {
             }
         }
 
-        /// SceneKit autoplays the USDZ's baked walk. Take it off the skeleton so it only
-        /// plays in the walk state, and hold the standing pose otherwise.
-        private func bindRodinWalk(in root: SCNNode) {
+        /// SceneKit autoplays the USDZ's baked walk. Take it off the skeleton, hold the
+        /// standing pose, and load the other clips, which share the same skeleton.
+        private func bindRodinClips(in root: SCNNode) {
             root.enumerateHierarchy { node, _ in
                 for key in node.animationKeys {
-                    if rodinWalk == nil, let player = node.animationPlayer(forKey: key) {
-                        let animation = player.animation
-                        animation.repeatCount = .greatestFiniteMagnitude
-                        animation.blendInDuration = 0.25
-                        rodinWalk = (node, animation)
+                    if rodinSkeleton == nil, let player = node.animationPlayer(forKey: key) {
+                        rodinSkeleton = node
+                        rodinClips[.walk] = player.animation
                     }
                     node.removeAnimation(forKey: key)
                 }
             }
             resetToBindPose(in: root)
+            for clip in RodinClip.allCases where clip != .walk {
+                guard let url = Bundle.main.url(forResource: "Delta-clip-\(clip.rawValue)", withExtension: "usdz"),
+                      let scene = try? SCNScene(url: url, options: nil) else { continue }
+                scene.rootNode.enumerateHierarchy { node, stop in
+                    guard let key = node.animationKeys.first,
+                          let player = node.animationPlayer(forKey: key) else { return }
+                    rodinClips[clip] = player.animation
+                    stop.pointee = true
+                }
+            }
+            for (clip, animation) in rodinClips {
+                animation.repeatCount = clip.loops ? .greatestFiniteMagnitude : 1
+                animation.isRemovedOnCompletion = false
+                animation.fillsForward = true
+            }
+        }
+
+        /// Fades a clip in on top of the current one, which is dropped once it is covered.
+        /// Fading both at once would let the standing pose show through in between.
+        private func playRodin(_ clip: RodinClip, fade: TimeInterval) {
+            guard let skeleton = rodinSkeleton, let animation = rodinClips[clip] else { return }
+            animation.blendInDuration = fade
+            let covered = skeleton.animationKeys
+            rodinClipCount += 1
+            let player = SCNAnimationPlayer(animation: animation)
+            skeleton.addAnimationPlayer(player, forKey: "\(clip.rawValue)-\(rodinClipCount)")
+            player.play()
+            DispatchQueue.main.asyncAfter(deadline: .now() + fade + 0.1) {
+                for key in covered { skeleton.removeAnimation(forKey: key) }
+            }
+        }
+
+        /// Runs on the main queue after a delay, unless the pet changes state first.
+        private func afterRodin(_ delay: TimeInterval, _ body: @escaping () -> Void) {
+            let current = lastBehavior
+            let skeleton = rodinSkeleton
+            actor.runAction(.sequence([.wait(duration: delay), .run { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self, self.lastBehavior == current,
+                          self.rodinSkeleton === skeleton else { return }
+                    body()
+                }
+            }]))
         }
 
         /// The USDZ's rest pose is a walk frame, so stand the bones back in the pose
@@ -316,52 +405,74 @@ struct PetSceneView: NSViewRepresentable {
             }
         }
 
-        private func animateRodin(_ behavior: PetBehavior) {
+        /// Cancels pending clips and puts the props away.
+        private func clearRodinStage() {
             actor.removeAllActions()
-            rodinWalk?.node.removeAnimation(forKey: rodinWalkKey, blendOutDuration: 0.25)
             waterBowl?.removeAllActions()
             waterRipple?.removeAllActions()
             SCNTransaction.begin()
             SCNTransaction.animationDuration = 0.25
             actor.position = SCNVector3Zero
             actor.eulerAngles = SCNVector3Zero
-            actor.scale = SCNVector3(rodinScale, rodinScale, rodinScale)
             waterBowl?.opacity = 0
             waterRipple?.opacity = 0
             waterRipple?.scale = SCNVector3(0.45, 0.45, 0.45)
             SCNTransaction.commit()
+        }
 
-            let breathe = SCNAction.repeatForever(.sequence([
-                .moveBy(x: 0, y: 0.012, z: 0, duration: 1.3),
-                .moveBy(x: 0, y: -0.012, z: 0, duration: 1.3)
-            ]))
+        private func animateRodin(_ behavior: PetBehavior) {
+            clearRodinStage()
+            // Leaving a half-finished lie-down or the bowl needs longer than a gait change.
+            let fade = rodinIsLow ? 0.7 : 0.3
+            rodinIsLow = false
+
+            if rodinIsAsleep {
+                // Roll back over if needed, then sit up and stand before doing anything else.
+                rodinIsAsleep = false
+                var rises = Date()
+                if rodinIsBellyUp {
+                    rodinIsBellyUp = false
+                    playRodin(.bellyOut, fade: 0.4)
+                    rises.addTimeInterval(2.2)
+                }
+                rodinRisesAt = rises
+                rodinWakesAt = rises.addingTimeInterval(1.9)
+            }
+            if let rises = rodinRisesAt {
+                let rise = { [weak self] in
+                    self?.rodinRisesAt = nil
+                    self?.playRodin(.restOut, fade: 0.2)
+                }
+                let wait = rises.timeIntervalSinceNow
+                if wait > 0 { afterRodin(wait, rise) } else { rise() }
+            }
+            let waking = rodinWakesAt.timeIntervalSinceNow
+            if waking > 0 {
+                afterRodin(waking) { [weak self] in self?.startRodin(behavior, fade: 0.3) }
+            } else {
+                startRodin(behavior, fade: fade)
+            }
+        }
+
+        private func startRodin(_ behavior: PetBehavior, fade: TimeInterval) {
             switch behavior {
             case .idle:
-                actor.runAction(breathe, forKey: "breathe")
+                playRodin(.idle, fade: fade)
             case .walk:
-                // The baked loop already includes the body bob.
-                if let rodinWalk {
-                    let player = SCNAnimationPlayer(animation: rodinWalk.animation)
-                    rodinWalk.node.addAnimationPlayer(player, forKey: rodinWalkKey)
-                    player.play()
-                }
+                playRodin(.walk, fade: fade)
             case .rest:
-                let turn = SCNAction.rotateBy(x: 0, y: 2 * .pi, z: 0, duration: 1.2)
-                turn.timingMode = .easeInEaseOut
-                actor.runAction(.sequence([
-                    turn,
-                    .group([
-                        .move(to: SCNVector3(0, -0.17, 0), duration: 0.55),
-                        .rotateTo(x: 0.10, y: 0, z: 0, duration: 0.55)
-                    ]),
-                    breathe
-                ]), forKey: "rest")
+                rodinIsLow = true
+                guard let clip = RodinClip.bedtime.randomElement() else { return }
+                playRodin(clip, fade: fade)
+                // The bedtime clip ends in the first frame of the sleeping loop.
+                afterRodin(rodinClips[clip]?.duration ?? 0) { [weak self] in
+                    self?.sleepRodin(fade: 0)
+                }
             case .drink:
+                rodinIsLow = true
                 waterBowl?.runAction(.fadeIn(duration: 0.25), forKey: "bowl")
-                actor.runAction(.group([
-                    .move(to: SCNVector3(0.42, 0, 0.30), duration: 1.1),
-                    .rotateTo(x: 0.18, y: 0.20, z: 0, duration: 1.1)
-                ]), forKey: "drink")
+                playRodin(.drinkIn, fade: fade)
+                afterRodin(1.0) { [weak self] in self?.playRodin(.drink, fade: 0.2) }
                 waterRipple?.runAction(.sequence([
                     .wait(duration: 1.1),
                     .repeatForever(.sequence([
@@ -371,14 +482,47 @@ struct PetSceneView: NSViewRepresentable {
                     ]))
                 ]), forKey: "ripple")
             case .bark:
-                actor.runAction(.repeatForever(.sequence([
-                    .moveBy(x: 0, y: 0.055, z: 0, duration: 0.13),
-                    .moveBy(x: 0, y: -0.055, z: 0, duration: 0.18),
-                    .wait(duration: 0.38)
-                ])), forKey: "bark")
+                playRodin(.bark, fade: fade)
             case .unknown:
-                break
+                // No claim about what Delta is doing: settle into a still standing pose.
+                for key in rodinSkeleton?.animationKeys ?? [] {
+                    rodinSkeleton?.removeAnimation(forKey: key, blendOutDuration: fade)
+                }
             }
+        }
+
+        /// Sleeps on the paws, and now and then rolls belly up after at least half an hour.
+        private func sleepRodin(fade: TimeInterval) {
+            rodinIsAsleep = true
+            rodinIsBellyUp = false
+            playRodin(.rest, fade: fade)
+            let minute: TimeInterval = 60
+            let wait = TimeInterval.random(in: (30 * minute)...(45 * minute))
+            let stay = TimeInterval.random(in: (3 * minute)...(8 * minute))
+            afterRodin(wait) { [weak self] in self?.rollRodinOver(stay: stay) }
+        }
+
+        private func rollRodinOver(stay: TimeInterval) {
+            let rollDuration = 3.4
+            rodinIsBellyUp = true
+            playRodin(.bellyIn, fade: 0.4)
+            afterRodin(rollDuration) { [weak self] in self?.playRodin(.belly, fade: 0) }
+            afterRodin(rollDuration + stay) { [weak self] in self?.playRodin(.bellyOut, fade: 0.4) }
+            afterRodin(rollDuration + stay + 2.2) { [weak self] in self?.sleepRodin(fade: 0.2) }
+        }
+
+        /// Control panel test: skip the bedtime routine and the half-hour wait.
+        func showBellyUp() {
+            guard isRodinModel, !rodinIsBellyUp else { return }
+            clearRodinStage()
+            let wasAsleep = rodinIsAsleep
+            lastBehavior = .rest
+            rodinIsLow = false
+            rodinIsAsleep = true
+            rodinRisesAt = nil
+            rodinWakesAt = .distantPast
+            if !wasAsleep { playRodin(.rest, fade: 0.6) }
+            afterRodin(wasAsleep ? 0 : 0.9) { [weak self] in self?.rollRodinOver(stay: 15) }
         }
 
         /// Hair cards ("fur_*" meshes/materials) are alpha-cut sheets: draw both sides,

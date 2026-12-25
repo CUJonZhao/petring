@@ -71,6 +71,7 @@ final class PetStore: ObservableObject {
     @Published private(set) var modelURL: URL?
     @Published private(set) var builtInModel: BuiltInPetModel = .rodin
     @Published private(set) var behavior: PetBehavior = .idle
+    @Published private(set) var bellyUpRequest = 0
     @Published private(set) var lastEventAt: Date?
     @Published private(set) var eventSource = "演示模式"
     @Published private(set) var connectionStatus = "未连接"
@@ -168,6 +169,12 @@ final class PetStore: ObservableObject {
         isStreamDriven = false
         eventExpiresAt = nil
         accept(state: state, source: "演示模式", at: Date())
+    }
+
+    /// Shows the belly-up sleeping pose at once; in normal use it appears after half an hour asleep.
+    func simulateBellyUp() {
+        simulate(.rest)
+        bellyUpRequest += 1
     }
 
     func connect() {
