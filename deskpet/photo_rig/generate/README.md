@@ -25,3 +25,7 @@ python paint_from_photo.py cutout.png seed2.glb seed2-photo.glb --check match.pn
 它自动估计拍照角度，把照片里看得见的部分（约占表面的 26–30%）直接贴到模型上。看不见的部分保留生成的花纹，只把色调调到和照片一致，所以背面花纹仍是猜的。照片本身的灯光颜色、牵引带等也会一起贴上。对不上时（轮廓重合低于 0.88）会报错，不输出文件。
 
 2027-01-01 在两张 Delta 图的 6 个网格上测试：轮廓重合 0.93–0.96，粘腿的 2 个都被挑出，其余 4 个都通过。其他狗还没测试。测试：`python test_paint_from_photo.py`。
+
+## 换其他狗测试
+
+`fetch_test_photos.py` 从 Wikimedia Commons 下载 9 张不同体型的狗照片，并写出作者和许可（`CREDITS.txt`）。照片只放本机，不进仓库。
