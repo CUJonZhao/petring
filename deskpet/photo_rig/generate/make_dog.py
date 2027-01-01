@@ -66,6 +66,21 @@ def start_server(home, port):
                             cwd=home / 'app', stdout=log, stderr=subprocess.STDOUT)
 
 
+def start_and_wait(comfy, home, port):
+    server = start_server(home, port); end = time.time() + 300
+    while not comfy.up():
+        if server.poll() is not None or time.time() > end: server.kill(); raise SystemExit(f"[dog] ComfyUI did not start; see {home / 'comfyui.log'}")
+        time.sleep(1)
+    return server
+
+
+def stop(server):
+    if not server: return
+    server.terminate()
+    try: server.wait(20)
+    except subprocess.TimeoutExpired: server.kill()
+
+
 def load_graph(): return json.loads((HERE / 'trellis2_dog.json').read_text(encoding='utf-8'))
 
 
@@ -119,6 +134,19 @@ def finish(out, run):
     except Exception as e: run['paint_error'] = f'{type(e).__name__}: {e}'
 
 
+def one_version(comfy, image, out, seed, resolution=1024, faces=150000):
+    """Generate seed<N>.glb from an uploaded cut-out, check its legs and paint it. Problems end up in the report."""
+    gpu = GpuMemory(); gpu.start(); began = time.time(); run = {'seed': seed, 'resolution': resolution}
+    try:
+        for node, entry in comfy.run(build_graph(image, seed, resolution, faces)):
+            if node == '900': (out / f'seed{seed}.glb').write_bytes(comfy.fetch(entry)); run['file'] = f'seed{seed}.glb'
+        if 'file' not in run: raise RuntimeError('no mesh was saved')
+    except (RuntimeError, OSError) as e: run['error'] = str(e)
+    gpu.done.set(); gpu.join(); run.update(seconds=round(time.time() - began, 1), gpu_peak_mb=gpu.peak, gpu_before_mb=gpu.start_use, gpu_total_mb=gpu.total)
+    if 'error' not in run: finish(out, run)
+    return run
+
+
 def best(runs):
     """The version to rig: legs apart, then the closest match to the photo."""
     good = [r for r in runs if r.get('legs_ok')]
@@ -137,11 +165,7 @@ def main():
     found = weights_path(o.home); finder = Finder(found) if found.is_file() else None
     if not finder: say('the dog finder is not installed (run setup_generator.bat again): people and objects may end up in the mesh')
     comfy = Comfy(f'http://127.0.0.1:{o.port}'); server = None; failed = 0
-    if not comfy.up():
-        say('starting ComfyUI'); server = start_server(o.home, o.port); end = time.time() + 300
-        while not comfy.up():
-            if server.poll() is not None or time.time() > end: server.kill(); raise SystemExit(f"[dog] ComfyUI did not start; see {o.home / 'comfyui.log'}")
-            time.sleep(1)
+    if not comfy.up(): say('starting ComfyUI'); server = start_and_wait(comfy, o.home, o.port)
     try:
         for photo in o.photos:
             name = re.sub(r'[^\w-]+', '_', photo.stem); out = o.home / ('checks' if o.check_only else 'results') / name; out.mkdir(parents=True, exist_ok=True); runs = []
@@ -153,26 +177,14 @@ def main():
                 (out / 'report.json').write_text(json.dumps({'photo': photo.name, 'photo_check': judged, 'best': None, 'runs': []}, indent=1, ensure_ascii=False), encoding='utf-8'); continue
             image = comfy.upload((out / 'cutout.png').read_bytes(), f'dog_{uuid.uuid4().hex[:8]}.png')
             for seed in range(1, o.seeds + 1):
-                say(f'{photo.name}: version {seed} of {o.seeds}'); gpu = GpuMemory(); gpu.start(); began = time.time(); run = {'seed': seed, 'resolution': o.resolution}
-                try:
-                    files = comfy.run(build_graph(image, seed, o.resolution, o.faces))
-                    for node, entry in files:
-                        if node == '900': (out / f'seed{seed}.glb').write_bytes(comfy.fetch(entry)); run['file'] = f'seed{seed}.glb'
-                    if 'file' not in run: raise RuntimeError('no mesh was saved')
-                except (RuntimeError, OSError) as e: run['error'] = str(e); failed += 1
-                gpu.done.set(); gpu.join(); run.update(seconds=round(time.time() - began, 1), gpu_peak_mb=gpu.peak, gpu_before_mb=gpu.start_use, gpu_total_mb=gpu.total); runs.append(run)
-                if 'file' in run and 'error' not in run: finish(out, run)
+                say(f'{photo.name}: version {seed} of {o.seeds}'); run = one_version(comfy, image, out, seed, o.resolution, o.faces); runs.append(run); failed += 'error' in run
                 pick = best(runs); summary = {'photo': photo.name, 'photo_check': judged, 'best': pick and pick.get('painted_file', pick['file']), 'runs': runs}
                 (out / 'report.json').write_text(json.dumps(summary, indent=1, ensure_ascii=False), encoding='utf-8')
                 say(f"error: {run['error']}" if 'error' in run else f"{run['file']}: {run['seconds']} s, GPU peak {run['gpu_peak_mb']} MB")
                 if 'legs_ok' in run: say(f"legs {'apart' if run['legs_ok'] else 'JOINED, do not use this version'}")
                 if 'paint_error' in run: say(f"could not finish the colours: {run['paint_error']}")
             say(f"best version: {summary['best']}" if runs and summary['best'] else 'no version has four separate legs: try more --seeds or another photo'); say(f'results: {out}')
-    finally:
-        if server:
-            server.terminate()
-            try: server.wait(20)
-            except subprocess.TimeoutExpired: server.kill()
+    finally: stop(server)
     if failed: sys.exit(1)
 
 

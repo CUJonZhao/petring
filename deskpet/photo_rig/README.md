@@ -2,7 +2,7 @@
 
 把任意一只站立的狗的 GLB 网格套上 DeskPet 的 23 根骨骼，并生成走路循环。
 
-还没有网格时，先看 [generate/](generate/README.md)：从照片生成 GLB。
+整个流程有网页版，见 [web/](web/README.md)。还没有网格时，先看 [generate/](generate/README.md)：从照片生成 GLB。
 
 ## 用法
 
@@ -32,4 +32,4 @@ blender --background --python fit_dog_rig.py -- dog.glb dog.joints.json dog-rigg
 - 下颌和眼皮骨骼只占位，没有权重。
 - 只有走路；现有 `Delta-clip-*.usdz` 是按 Delta 的体型烘焙的，还不能直接用在别的狗上。
 - 2027-01-01 用真实照片生成的 4 只狗（Delta、脊背犬、腊肠犬、欧亚犬）跑通了走路，关节由人看图指定。走路时会把左右腿的站位拉齐、脚底放到地面，所以参展站姿也能用。
-- 关节还不能自动识别；腿被挡住的照片（如草地里的柯基）生成不出腿，无法入骨。
+- `generate/guess_joints.py` 能自动放关节：用 4 只狗的手动关节校准，在另外 7 只狗上直接走路都正常（看图判断）。腿被挡住的照片（如草地里的柯基）生成不出腿，无法入骨。

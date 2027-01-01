@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>会走路的狗</title><link rel="icon" href="data:,">
+<style>
+:root{--ink:#26221f;--soft:#6d655f;--line:#ddd6ce;--paper:#f6f3ef;--card:#fff;--blue:#2f6f9f;--brown:#7a5333;--bad:#a63a2b;--sky:#dfe7ec}
+*{box-sizing:border-box}body{margin:0;height:100vh;display:grid;grid-template-columns:232px 1fr;font:15px/1.6 system-ui,"Microsoft YaHei","PingFang SC",sans-serif;color:var(--ink);background:var(--paper)}
+button,input{font:inherit;color:inherit}button,a.main{cursor:pointer;border:1px solid var(--line);background:var(--card);padding:7px 14px;border-radius:8px}a.main{text-decoration:none;cursor:pointer}button:hover{border-color:var(--blue)}button:focus-visible,a:focus-visible,label:focus-within{outline:3px solid #8fb9d8;outline-offset:1px}
+button:disabled{opacity:.45;cursor:default}button.main,a.main{background:var(--blue);border-color:var(--blue);color:#fff}.quiet{border-color:transparent;background:none;color:var(--soft)}
+nav{border-right:1px solid var(--line);padding:18px 12px;overflow:auto;display:flex;flex-direction:column;gap:6px}nav h1{font-size:18px;margin:0 6px 10px}
+nav .dog{display:grid;grid-template-columns:44px 1fr;gap:10px;align-items:center;text-align:left;border:1px solid transparent;background:none;padding:6px;border-radius:10px;width:100%}nav .dog[aria-current=true]{background:var(--card);border-color:var(--line)}
+nav img{width:44px;height:44px;object-fit:cover;border-radius:8px;background:var(--sky)}nav b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}nav small{color:var(--soft)}
+main{position:relative;min-width:0;overflow:auto}.page{max-width:820px;margin:0 auto;padding:44px 28px}h2{font-size:26px;line-height:1.3;margin:0 0 8px}.lead{color:var(--soft);margin:0 0 24px}
+#drop{display:grid;place-items:center;text-align:center;min-height:250px;border:2px dashed #b9afa5;border-radius:16px;background:var(--card);cursor:pointer;padding:24px}#drop.over{border-color:var(--blue);background:#eef5fa}#drop input{position:absolute;opacity:0;pointer-events:none}#drop strong{font-size:18px}
+.tips{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:22px 0 0;padding:0;list-style:none}.tips li{border-top:3px solid var(--brown);padding-top:8px}.tips span{display:block;color:var(--soft);font-size:14px}
+.two{display:grid;grid-template-columns:minmax(0,360px) 1fr;gap:32px;align-items:start}.two img{width:100%;border-radius:14px;background:#26221f;display:block}
+.steps{list-style:none;padding:0;margin:0 0 20px}.steps li{padding:9px 0 9px 30px;position:relative;color:var(--soft)}.steps li::before{content:"";position:absolute;left:4px;top:17px;width:11px;height:11px;border:2px solid #b9afa5;border-radius:50%}.steps li.done::before{background:var(--blue);border-color:var(--blue)}.steps li.now{color:var(--ink);font-weight:600}.steps li.now::before{border-color:var(--blue);animation:p 1.2s infinite alternate}@keyframes p{to{transform:scale(1.35)}}
+.steps small{display:block;font-weight:400;color:var(--soft)}.advice{margin:0 0 22px;padding:14px 18px 14px 34px;background:#fbeeea;border-radius:10px}.advice.soft{background:#eef3f6}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#stage{position:absolute;inset:0;display:none}#stage.on{display:block}#stage canvas{display:block;touch-action:none}
+.bar{position:absolute;left:18px;right:18px;bottom:18px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;pointer-events:none}.bar>*{pointer-events:auto}.top{position:absolute;left:18px;top:14px;right:330px;pointer-events:none}.top h2{font-size:20px;margin:0}.top p{margin:2px 0;color:var(--soft)}.top .warn{color:var(--bad)}
+#panel{position:absolute;right:16px;top:16px;bottom:84px;width:292px;background:var(--card);border-radius:12px;border:1px solid var(--line);padding:14px 16px;overflow:auto}#panel h3{margin:0 0 4px;font-size:16px}#panel p{margin:0 0 10px;color:var(--soft);font-size:14px}
+#panel h4{margin:12px 0 2px;font-size:13px;color:var(--brown)}#panel ul{list-style:none;margin:0;padding:0}#panel li button{width:100%;text-align:left;border:0;padding:3px 8px;border-radius:6px;background:none}#panel li button[aria-current=true]{background:var(--blue);color:#fff}
+.seg{display:inline-flex;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}.seg button{border:0;border-radius:0;padding:7px 12px}.seg button[aria-pressed=true]{background:#e4edf3;font-weight:600}
+#stage.edit{background:#dfe7ec}#stage.edit .bar{right:342px}#note{position:fixed;left:50%;top:18px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 18px;border-radius:10px;z-index:9}#note:empty{display:none}
+@media(max-width:820px){body{grid-template-columns:1fr;grid-template-rows:auto 1fr}nav{flex-direction:row;border-right:0;border-bottom:1px solid var(--line);padding:8px}nav h1{display:none}#dogs{display:flex}#new{white-space:nowrap}nav .dog{width:auto;min-width:150px}.two,.tips{grid-template-columns:1fr 1fr}.page{padding:22px 16px}#panel{top:auto;height:36%;left:16px;width:auto}#stage.edit .bar{right:18px}.top{right:18px}}
+@media(prefers-reduced-motion:reduce){.steps li.now::before{animation:none}}
+</style>
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js"}}</script></head>
+<body><nav aria-label="我的狗"><h1>会走路的狗</h1><button class="main" id="new">＋ 新的狗</button><div id="dogs"></div></nav>
+<main><div id="page" class="page"></div><div id="stage"><div class="top" id="title"></div><div id="panel" hidden></div><div class="bar" id="bar"></div></div></main><div id="note" role="status"></div>
+<script type="module">
+import * as THREE from 'three';import {OrbitControls} from '/vendor/OrbitControls.js';import {GLTFLoader} from '/vendor/GLTFLoader.js';
+const $=i=>document.getElementById(i),el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);for(const[k,v]of Object.entries(props))if(k.includes('-'))e.setAttribute(k,v);e.append(...kids.filter(k=>k!=null));return e};
+const api=async(path,o={})=>{const r=await fetch('/api/dogs'+path,{...o,headers:{'X-Dog':'1',...o.headers}});const j=await r.json().catch(()=>({error:'网站没有正常回应'}));if(!r.ok)throw new Error(j.error||'出错了');return j};
+let noteTimer;const note=t=>{$('note').textContent=t;clearTimeout(noteTimer);noteTimer=setTimeout(()=>$('note').textContent='',4500)},run=f=>async(...a)=>{try{return await f(...a)}catch(e){note(e.message==='Failed to fetch'?'连不上网站程序，它是不是被关掉了？':e.message)}};
+const url=(d,f)=>`/api/dogs/${d.id}/file/${f}?v=${d.stamp}`;
+let dogs=[],open=location.hash.slice(1)||null,shown='';
+const STATE={checking:'检查照片…',refused:'照片要重拍',waiting:'排队中',making:'生成中…',rigging:'装骨骼…',done:'可以走路了',failed:'没有成功'};
+
+/* ---------- list and pages ---------- */
+function list(){$('dogs').replaceChildren(...dogs.map(d=>el('button',{className:'dog','aria-current':String(d.id===open),onclick:()=>go(d.id)},el('img',{src:url(d,d.files.includes('cutout.png')?'cutout.png':'photo.jpg'),alt:''}),el('span',{},el('b',{textContent:d.name}),el('small',{textContent:STATE[d.status]})))))}
+function go(id){open=id;edit=null;history.replaceState(null,'',id?'#'+id:'#');shown='';paint()}
+const again=run(async d=>{await api(`/${d.id}/make`,{method:'POST'});await refresh()}),remove=run(async d=>{if(!confirm(`删除“${d.name}”和它的照片、模型？删除后不能恢复。`))return;await api('/'+d.id,{method:'DELETE'});go(null);await refresh()});
+const send=run(async file=>{if(!file)return;const name=$('name')?.value||'',f=new FormData();f.append('photo',file);f.append('name',name);note('正在上传…');const d=await api('',{method:'POST',body:f});$('note').textContent='';await refresh();go(d.id)});
+function home(){
+  const input=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',onchange:e=>send(e.target.files[0])}),drop=el('label',{id:'drop'},input,el('div',{},el('strong',{textContent:'把狗的照片拖到这里，或点击选择'}),el('div',{className:'lead',style:'margin:4px 0 0',textContent:'JPG、PNG 或 WebP，30 MB 以内'})));
+  drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};drop.ondragleave=()=>drop.classList.remove('over');drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');send(e.dataTransfer.files[0])};
+  const tip=(a,b)=>el('li',{},el('b',{textContent:a}),el('span',{textContent:b}));
+  $('page').replaceChildren(el('h2',{textContent:'一张照片，变成会走路的 3D 狗'}),el('p',{className:'lead',textContent:'照片只留在这台电脑上。从上传到走路大约几分钟。'}),el('p',{},el('label',{},'它叫什么？ ',el('input',{id:'name',maxLength:40,placeholder:'可以不填',style:'border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#fff'}))),drop,
+    el('ul',{className:'tips'},tip('站着','四条腿站直，不要坐或趴'),tip('从侧面拍','头可以转向镜头'),tip('露出四条腿','避开草丛和遮挡，腿分开一点'),tip('全身入镜','四周留些空间')))}
+function work(d){
+  const order=['checking','making','rigging'],at=d.status==='waiting'?1:order.indexOf(d.status),s=(t,i,sub)=>el('li',{className:i<at?'done':i===at?'now':''},t,sub&&i===at?el('small',{textContent:sub}):null);
+  const sub=d.status==='waiting'?(d.ahead?`前面还有 ${d.ahead} 只狗`:'马上开始'):d.status==='making'?`第 ${d.version} 次尝试，已经 ${d.elapsed} 秒。一次通常要 1 到 2 分钟；腿粘在一起时会自动重来`:'';
+  $('page').replaceChildren(el('h2',{textContent:d.name}),el('p',{className:'lead',textContent:'可以先去做别的，完成后会留在左边的列表里。'}),el('div',{className:'two'},el('img',{src:url(d,d.files.includes('cutout.png')?'cutout.png':'photo.jpg'),alt:'照片里的'+d.name}),el('div',{},el('ol',{className:'steps'},s('检查照片，把狗抠出来',0,'通常几秒钟；刚启动时要等一会儿'),s('生成 3D 模型',1,sub),s('装上骨骼，学会走路',2,'大约半分钟')),d.check?.advice?.length?el('ul',{className:'advice soft'},...d.check.advice.map(t=>el('li',{textContent:t}))):null)))}
+function sorry(d){
+  const refused=d.status==='refused',has=d.files.includes('cutout.png');
+  $('page').replaceChildren(el('h2',{textContent:refused?'这张照片还不行':'没有成功'}),el('p',{className:'lead',textContent:d.name}),el('div',{className:'two'},el('img',{src:url(d,has&&!refused?'cutout.png':'photo.jpg'),alt:''}),el('div',{},el('ul',{className:'advice'},...(refused?d.check.advice:[d.problem]).map(t=>el('li',{textContent:t}))),
+    el('div',{className:'row'},el('button',{className:'main',textContent:'换一张照片',onclick:()=>go(null)}),d.fix_joints?el('button',{textContent:'调整关节',onclick:()=>startEdit(d)}):has?el('button',{textContent:refused?'仍然用这张试试':'再试一次',onclick:()=>again(d)}):null,el('button',{className:'quiet',textContent:'删除',onclick:()=>remove(d)})))))}
+
+/* ---------- 3D ---------- */
+const stage=$('stage'),renderer=new THREE.WebGLRenderer({antialias:true});renderer.shadowMap.enabled=true;renderer.setPixelRatio(Math.min(devicePixelRatio,2));stage.prepend(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xdfe7ec);scene.fog=new THREE.Fog(0xdfe7ec,7,15);scene.add(new THREE.HemisphereLight(0xffffff,0xb8b0a8,2.1));
+const sun=new THREE.DirectionalLight(0xfff4e6,2.2);sun.position.set(2,4,2);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-2,right:2,top:2,bottom:-2});sun.shadow.radius=6;scene.add(sun);
+const tile=document.createElement('canvas');tile.width=tile.height=256;{const c=tile.getContext('2d');c.fillStyle='#d9cfc4';c.fillRect(0,0,256,256);c.fillStyle='#cdc1b4';c.beginPath();c.arc(64,64,9,0,7);c.arc(192,192,9,0,7);c.fill()}
+const path=new THREE.CanvasTexture(tile);path.wrapS=path.wrapT=THREE.RepeatWrapping;path.repeat.set(40,40);path.colorSpace=THREE.SRGBColorSpace;path.anisotropy=8;
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(40,40),new THREE.MeshLambertMaterial({map:path}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const camera=new THREE.PerspectiveCamera(28,1,.02,60),orbit=new OrbitControls(camera,renderer.domElement);orbit.enableDamping=true;const marks=new THREE.Group();scene.add(marks);
+let edit=null,model=null,mixer=null,action=null,speed=0,playing=true,box=new THREE.Box3(),loading=0,away=-1;const clock=new THREE.Clock();
+const size=()=>{const w=stage.clientWidth-(edit&&innerWidth>820?324:0),h=stage.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()};new ResizeObserver(size).observe(stage);
+renderer.setAnimationLoop(()=>{const dt=Math.min(clock.getDelta(),.1);if(!stage.classList.contains('on'))return;if(mixer&&playing){mixer.update(dt);path.offset.y+=speed*dt}orbit.update();renderer.render(scene,camera)});
+function look(side){const c=box.getCenter(new THREE.Vector3()),s=box.getSize(new THREE.Vector3()),far=Math.max(s.y*(side==='nice'?3.5:2.9),Math.max(s.z,s.x)/Math.min(camera.aspect,2)*(side==='nice'?3.1:2.7)),dir={left:[1,.06,0],right:[-1,.06,0],front:[0,.06,1],back:[0,.06,-1],nice:[.95*away,.24,.6]}[side];if(side==='nice')c.y-=s.y*.1;orbit.target.copy(c);camera.position.copy(c).add(new THREE.Vector3(...dir).normalize().multiplyScalar(far));orbit.update()}
+function drop(){if(model){scene.remove(model);model.traverse(o=>{if(o.isMesh){o.geometry.dispose();for(const m of[o.material].flat()){m.map?.dispose();m.dispose()}}})}model=mixer=action=null;marks.clear()}
+async function show3d(d,file,view){const n=++loading;drop();renderer.render(scene,camera);$('title').replaceChildren(el('h2',{textContent:d.name}),el('p',{textContent:'正在载入…'}));const g=await new GLTFLoader().loadAsync(url(d,file));if(n!==loading)return false;model=g.scene;scene.add(model);
+  model.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;for(const m of[o.material].flat()){m.side=THREE.DoubleSide;m.metalness=0;m.roughness=1}}});model.updateMatrixWorld(true);box.setFromObject(model,true);ground.position.y=box.min.y;sun.target=model;
+  if(g.animations.length){mixer=new THREE.AnimationMixer(model);action=mixer.clipAction(g.animations[0]);action.play()}speed=(d.walk?.speed_per_second||0);size();if(view)look(view);return true}
+const walk=run(async d=>{
+  $('panel').hidden=true;stage.classList.remove('edit');ground.visible=true;playing=true;$('bar').replaceChildren();away=d.side==='left'?1:-1;if(!await show3d(d,'walk.glb','nice'))return;
+  $('title').replaceChildren(el('h2',{textContent:d.name}),d.problem?el('p',{className:'warn',textContent:d.problem}):el('p',{textContent:'拖动旋转，滚轮缩放'}));
+  const play=el('button',{textContent:'暂停',onclick:()=>{playing=!playing;play.textContent=playing?'暂停':'继续走'}});
+  $('bar').replaceChildren(play,el('button',{textContent:'走得不自然？调整关节',onclick:()=>startEdit(d)}),el('button',{textContent:'重新生成一版',onclick:()=>{if(confirm('会再生成一个版本，替换现在的模型，大约 2 分钟。继续吗？'))again(d)}}),el('a',{className:'main',href:url(d,'walk.glb')+'&download=1',download:d.name+'.glb',textContent:'下载模型'}),el('button',{className:'quiet',textContent:'删除',onclick:()=>remove(d)}))});
+
+/* ---------- joints ---------- */
+const LEG=(f,a,b,c)=>[['_top',a],['_mid',b],['_ankle',c]].map(([k,t])=>[f+k,t]),GROUPS=[['头和身体',[['nose','鼻尖'],['poll','后脑勺'],['neck_base','脖子根'],['hips','胯部'],['tail_base','尾巴根'],['tail_mid','尾巴中段'],['tail_tip','尾巴尖']]],['左前腿',LEG('fl','肩','肘','腕')],['右前腿',LEG('fr','肩','肘','腕')],['左后腿',LEG('hl','髋','膝','脚踝')],['右后腿',LEG('hr','髋','膝','脚踝')]];
+const LINKS=[['nose','poll'],['poll','neck_base'],['neck_base','hips'],['hips','tail_base'],['tail_base','tail_mid'],['tail_mid','tail_tip'],...['fl','fr','hl','hr'].flatMap(t=>[[t[0]==='f'?'neck_base':'hips',t+'_top'],[t+'_top',t+'_mid'],[t+'_mid',t+'_ankle']])];
+const color=n=>/^(fl|hl)/.test(n)?0xd9782d:/^(fr|hr)/.test(n)?0x2f8fd6:0x1f9d6b;
+const visible=n=>edit.side==='left'?!/^(fr|hr)/.test(n):edit.side==='right'?!/^(fl|hl)/.test(n):true;
+function dots(){marks.clear();const r=box.getSize(new THREE.Vector3()).length()*.0075;
+  for(const[n,p]of Object.entries(edit.joints)){if(!visible(n))continue;const m=new THREE.Mesh(new THREE.SphereGeometry(n===edit.pick?r*1.5:r,16,12),new THREE.MeshBasicMaterial({color:color(n),depthTest:false,transparent:true}));m.position.fromArray(p);m.renderOrder=3;marks.add(m);const h=new THREE.Mesh(new THREE.SphereGeometry(r*(n===edit.pick?2.2:1.35),16,12),new THREE.MeshBasicMaterial({color:0xffffff,depthTest:false,transparent:true,opacity:.9}));h.position.copy(m.position);h.renderOrder=2;marks.add(h)}
+  for(const[a,b]of LINKS){if(!edit.joints[a]||!edit.joints[b]||!visible(a)||!visible(b))continue;const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints([a,b].map(n=>new THREE.Vector3().fromArray(edit.joints[n]))),new THREE.LineBasicMaterial({color:color(b),depthTest:false,transparent:true}));l.renderOrder=1;marks.add(l)}}
+function panel(d){$('panel').hidden=false;$('panel').replaceChildren(el('h3',{textContent:'调整关节'}),el('p',{textContent:'点已经自动放好，只拖动位置不对的。左右指狗自己的左右。在“左侧”“右侧”里上下前后移动，在“正面”里左右移动。'}),el('div',{className:'row',style:'gap:6px'},el('button',{textContent:'头尾反了',onclick:run(async()=>{edit.turned=!edit.turned;edit.joints=(await api(`/${d.id}/joints?turned=${edit.turned?1:0}`)).joints;dots()})}),el('button',{textContent:'恢复自动位置',onclick:run(async()=>{edit.joints=(await api(`/${d.id}/joints?turned=${edit.turned?1:0}`)).joints;dots()})})),
+  ...GROUPS.flatMap(([g,js])=>[el('h4',{textContent:g}),el('ul',{},...js.filter(([n])=>edit.joints[n]).map(([n,t])=>el('li',{},el('button',{textContent:t,'aria-current':String(n===edit.pick),onclick:()=>{if(!visible(n))face(n[1]==='l'?'left':'right');edit.pick=n;panel(d);dots()}}))))]))}
+function face(s){edit.side=s;look(s);for(const b of document.querySelectorAll('.seg button'))b.setAttribute('aria-pressed',String(b.dataset.s===s));dots()}
+const startEdit=run(async d=>{const j=await api(`/${d.id}/joints`);edit={id:d.id,joints:j.joints,turned:j.turned,side:d.side||'left',pick:null};shown='edit';$('page').hidden=true;stage.classList.add('on','edit');ground.visible=false;playing=false;$('bar').replaceChildren();
+  if(!await show3d(d,'dog.glb'))return;model.traverse(o=>{if(o.isMesh)for(const m of[o.material].flat()){m.transparent=true;m.opacity=.8}});speed=0;
+  $('title').replaceChildren(el('h2',{textContent:d.name+' · 关节'}));const seg=el('div',{className:'seg'},...[['left','左侧'],['right','右侧'],['front','正面'],['back','背面']].map(([s,t])=>el('button',{textContent:t,'data-s':s,onclick:()=>face(s)})));
+  $('bar').replaceChildren(seg,el('button',{className:'main',textContent:'保存，重新走路',onclick:run(async()=>{await api(`/${d.id}/joints`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({joints:edit.joints,turned:edit.turned})});edit=null;shown='';await refresh()})}),el('button',{textContent:'取消',onclick:()=>{edit=null;shown='';paint()}}));face(edit.side);panel(d);orbit.enabled=true});
+const at=p=>{const v=new THREE.Vector3().fromArray(p).project(camera),r=renderer.domElement;return[(v.x+1)/2*r.clientWidth,(1-v.y)/2*r.clientHeight]};let drag=null;
+renderer.domElement.addEventListener('pointerdown',e=>{if(!edit||e.button)return;const near=Object.entries(edit.joints).filter(([n])=>visible(n)).map(([n,p])=>{const[x,y]=at(p);return[Math.hypot(x-e.offsetX,y-e.offsetY),n]}).sort((a,b)=>a[0]-b[0])[0];if(!near||near[0]>18)return;
+  const n=near[1],p=new THREE.Vector3().fromArray(edit.joints[n]),plane=new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()),p);edit.pick=n;drag={n,plane,id:e.pointerId};orbit.enabled=false;renderer.domElement.setPointerCapture(e.pointerId);panel(dogs.find(d=>d.id===edit.id));dots();e.stopImmediatePropagation()},true);
+renderer.domElement.addEventListener('pointermove',e=>{if(!drag)return;const c=renderer.domElement,ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(e.offsetX/c.clientWidth*2-1,1-e.offsetY/c.clientHeight*2),camera);const q=ray.ray.intersectPlane(drag.plane,new THREE.Vector3());if(q){edit.joints[drag.n]=q.toArray();dots()}});
+for(const t of['pointerup','pointercancel'])renderer.domElement.addEventListener(t,()=>{drag=null;orbit.enabled=true});
+orbit.addEventListener('start',()=>{if(edit&&!drag&&edit.side!=='free'){edit.side='free';for(const b of document.querySelectorAll('.seg button'))b.setAttribute('aria-pressed','false');dots()}});
+
+/* ---------- loop ---------- */
+function paint(){list();if(edit)return;const d=dogs.find(x=>x.id===open);if(open&&!d&&dogs.loaded)open=null;const ready=d&&d.status==='done'&&d.files.includes('walk.glb'),key=!d?'home':ready?`walk ${d.id} ${d.stamp}`:JSON.stringify([d.id,d.status,d.ahead,d.version,d.elapsed,d.stamp]);if(key===shown)return;shown=key;
+  stage.classList.toggle('on',!!ready);$('page').hidden=!!ready;if(ready)walk(d);else{loading++;if(!d)home();else if(d.busy)work(d);else sorry(d)}}
+async function refresh(){const l=await api('');l.loaded=true;dogs=l;paint()}
+$('new').onclick=()=>go(null);addEventListener('hashchange',()=>{open=location.hash.slice(1)||null;edit=null;shown='';paint()});
+(async function loop(){await run(refresh)();setTimeout(loop,dogs.some(d=>d.busy)?1500:5000)})();
+window.site={at:n=>at(edit.joints[n]),state:()=>({edit,playing,dogs}),camera};
+</script></body></html>

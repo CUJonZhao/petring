@@ -184,7 +184,7 @@ def ramp(x, lo, hi): x = np.clip((x - lo) / (hi - lo), 0, 1); return x * x * (3 
 
 def paint(cutout, mesh, output, check=None):
     """Write the repainted mesh and return how well the photo matched it."""
-    image, mask = load_cutout(cutout); g = Glb(Path(mesh).read_bytes()); cam, match = find_camera(g, image, mask); report = {'match': round(match, 3)}
+    image, mask = load_cutout(cutout); g = Glb(Path(mesh).read_bytes()); cam, match = find_camera(g, image, mask); report = {'match': round(match, 3), 'side': 'left' if np.cos(cam[0]) > 0 else 'right'}     # the dog's side that the photo shows
     if match < MIN_MATCH: raise PaintError(f'the photo and the mesh do not line up (match {match:.2f}, needs {MIN_MATCH})')
     n = len(image); H, W = g.texture.shape[:2]; xy, z, eye = project(cam, g.verts); owner, w, near = raster(xy * n, g.faces, (n, n), z); hit = owner >= 0
     at = (g.uv[g.faces[owner]] * w[..., None]).sum(2) % 1 * (W, H); render = np.where(hit[..., None], g.texture[np.minimum(at[..., 1].astype(int), H - 1), np.minimum(at[..., 0].astype(int), W - 1)], 0)
