@@ -36,6 +36,9 @@ class GuessTest(unittest.TestCase):
                     if tail == 'up': self.assertLess(np.linalg.norm(np.array(j['tail_tip']) - tip), .06)
                     else: self.assertLess(j['tail_tip'][1], j['tail_base'][1])
 
+    def test_tail_on_the_floor_is_not_a_leg(self):
+        b = BUILDS['dane']; self.assertFalse(G.Shape(dog(*b, 'up', stretch=.12)[0]).three_legs()); self.assertTrue(G.Shape(dog(*b, 'up', stretch=.26)[0]).three_legs())
+
     def test_one_hind_leg_stretched_back(self): b = BUILDS['dane']; p, paws, nose, _, h = dog(*b, 'up', stretch=.14); j, _ = G.guess(p); self.check(j, paws, nose, h, b[1], b[0])
 
     def test_turned_dog(self):

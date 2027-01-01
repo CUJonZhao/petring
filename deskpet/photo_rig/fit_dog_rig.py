@@ -26,6 +26,7 @@ OPTIONAL = ['tail_mid', 'tail_tip']
 FACE = ('jaw', 'lid_r', 'lid_l')    # kept so the skeleton matches Delta's; no weights yet
 X, UP, FORWARD = Vector((1, 0, 0)), Vector((0, 0, 1)), Vector((0, -1, 0))
 FRAMES, FPS, STANCE = 16, 16, .62
+CROUCH = .17      # how far the body may sink while walking, in leg lengths
 PHASE = {'hl': 0, 'fl': .25, 'hr': .5, 'fr': .75}
 
 
@@ -313,15 +314,17 @@ def neutral_feet(legs, mesh):
 
 def bake_walk(A, mesh):
     bones = A.data.bones; legs = {t: Leg(bones, t) for t in LEGS}; home = neutral_feet(legs, mesh)
-    size = min((l.ankle - l.top).length for l in legs.values()); stride, lift, bob = .55 * size, .16 * size, .012 * size
-    drop = 0
-    for _ in range(60):     # lower the body until no leg is over-stretched
-        worst = 0
-        for t, l in legs.items():
-            for i in range(FRAMES):
-                off, _p = foot_path(i / FRAMES + PHASE[t], stride, lift); l.solve(Vector((0, 0, bob - drop)), home[t] + off); worst = max(worst, l.stretch)
-        if worst <= .99: break
-        drop += .005 * size
+    size = min((l.ankle - l.top).length for l in legs.values()); lift, bob = .16 * size, .012 * size
+    for share in (.55, .47, .40, .33, .26):     # shorter steps rather than a dog that crouches
+        stride = share * size; drop = 0
+        for _ in range(60):     # lower the body until no leg is over-stretched
+            worst = 0
+            for t, l in legs.items():
+                for i in range(FRAMES):
+                    off, _p = foot_path(i / FRAMES + PHASE[t], stride, lift); l.solve(Vector((0, 0, bob - drop)), home[t] + off); worst = max(worst, l.stretch)
+            if worst <= .99: break
+            drop += .005 * size
+        if worst <= .99 and drop <= CROUCH * size: break
     last = {}
     def put(name, q):
         b = A.pose.bones[name]; b.rotation_mode = 'QUATERNION'; R = b.bone.matrix_local.to_quaternion(); q = R.inverted() @ q @ R

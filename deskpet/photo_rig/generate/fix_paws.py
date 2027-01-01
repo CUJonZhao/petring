@@ -74,6 +74,7 @@ def fit(paw, s, leg, points):
 
 def colours(paw, v, n, b, src, col, cut, sole, tall, light):
     """A tile for one paw: smooth fur colour from nearby, the leg's own fur texture, dark claws and pads."""
+    src, col = src[col[:, 1] < 1.0 * col[:, 0] + 3], col[col[:, 1] < 1.0 * col[:, 0] + 3]      # no green from the grass
     own = (np.linalg.norm(src[:, (0, 2)] - v[:, (0, 2)].mean(0), axis=1) < .22 * tall) & (src[:, 1] < cut + .16 * tall); src, col = src[own], col[own]; good = src[:, 1] > sole + .35 * (cut - sole); base, shade = src[good], col[good]     # the lowest part is often grass
     pick = np.random.default_rng(0).permutation(len(base))[:30000]; tree = cKDTree(base[pick]); soft = lambda q: shade[pick][tree.query(q, 250, workers=-1)[1]].mean(1)
     owner, w, _ = raster(paw['uv'] * TILE, paw['f'].astype(int), (TILE, TILE)); used = owner >= 0; f = paw['f'].astype(int)[owner[used]]; w = w[used][..., None]; mix = lambda a: (a[f] * w).sum(1); p, m = mix(v), mix(n); fur = soft(p)

@@ -37,6 +37,10 @@ class Shape:
             for pair, t in ((c3[:2], 'f'), (c3[2:], 'h')): right, left = sorted(pair); c[t + 'l'], c[t + 'r'] = left, right
         self.sure = best is not None; self.paw = c; self.front = (c['fl'][1] + c['fr'][1]) / 2; self.hind = (c['hl'][1] + c['hr'][1]) / 2
 
+    def three_legs(self):
+        """One hind foot far behind the other is a tail that reaches the ground, with a leg missing. In 20 good dogs the gap is at most .22."""
+        return max(abs(self.paw[a][1] - self.paw[b][1]) for a, b in (('fl', 'fr'), ('hl', 'hr'))) > .30 * self.length
+
     def height(self, v):      # 0 floor, 1 belly, 2 back
         return self.floor + v * (self.belly - self.floor) if v <= 1 else self.belly + (v - 1) * self.trunk
     def level(self, y): return (y - self.floor) / (self.belly - self.floor) if y <= self.belly else 1 + (y - self.belly) / self.trunk
@@ -53,6 +57,7 @@ def trace(shape, leg, to):
         lab, n = nd.label(v[:, k - 1:k + 2].any(1), np.ones((3, 3))); i, j = np.nonzero(lab)
         if not len(i): continue
         px, pz = shape.lo[0] + (i + .5) * CELL, shape.lo[2] + (j + .5) * CELL; near = np.hypot(px - x, pz - z); part = lab[i, j] == lab[i, j][near.argmin()]; part &= near < reach
+        if not part.any(): continue      # lost for a moment
         nx, nz = (px[part].min() + px[part].max()) / 2, (pz[part].min() + pz[part].max()) / 2; x += np.clip(nx - x, -.006, .006); z += np.clip(nz - z, -.012, .012); out.append((x, shape.lo[1] + (k + .5) * CELL, z))
     return np.array(out)
 
@@ -65,7 +70,7 @@ def guess(points, turned=False):
         low = s.height(.31) if t[0] == 'f' else s.floor + (.5 * (s.belly - s.floor) + .27 * tall) / 2; legs[t] = row = trace(s, t, max(low, s.height(.75))); at = lambda y: row[np.abs(row[:, 1] - y).argmin()]
         ankle = at(low); ankle[1] = low; upper = at(s.height(.75)); j[f'{t}_ankle'] = ankle; x = (ankle[0] + upper[0]) / 2
         if t[0] == 'f': j[f'{t}_mid'] = np.array([x, s.height(.89), upper[2] - .025 * L]); j[f'{t}_top'] = np.array([x, s.height(PLACE['f_top'][1]), (z(PLACE['f_top'][0]) + upper[2] + .05 * L) / 2])
-        else: j[f'{t}_mid'] = np.array([x, s.height(PLACE['h_mid'][1]), z(PLACE['h_mid'][0])]); j[f'{t}_top'] = np.array([x, s.height(PLACE['h_top'][1]), z(PLACE['h_top'][0])])
+        else: j[f'{t}_mid'] = np.array([x, s.height(PLACE['h_mid'][1]), max(z(PLACE['h_mid'][0]), ankle[2] + .05 * L)]); j[f'{t}_top'] = np.array([x, s.height(PLACE['h_top'][1]), z(PLACE['h_top'][0])])
     def centre(v, w):     # middle of the body, left to right
         k = s.p[(np.abs(s.p[:, 1] - v) < .03) & (np.abs(s.p[:, 2] - w) < .03)]; return float((np.quantile(k[:, 0], .02) + np.quantile(k[:, 0], .98)) / 2) if len(k) > 20 else float(np.mean([p[0] for p in s.paw.values()]))
     for n in ('neck_base', 'hips', 'tail_base'): u, v = PLACE[n]; j[n] = np.array([centre(s.height(v), z(u)), s.height(v), z(u)])

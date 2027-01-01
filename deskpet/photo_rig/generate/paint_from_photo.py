@@ -26,7 +26,7 @@ class PaintError(Exception):
 
 # ---- GLB ---------------------------------------------------------------------
 class Glb:
-    """A GLB with one textured mesh part. Only its colour picture is ever changed. Y is up."""
+    """A GLB with one textured mesh part. Only its colour picture is ever changed, or the whole mesh turned. Y is up."""
     def __init__(self, data):
         try:
             magic, _, _ = struct.unpack_from('<4sII', data); n, _ = struct.unpack_from('<II', data, 12)
@@ -57,6 +57,23 @@ class Glb:
         body += bytes(-len(body) % 4); doc['images'][self.image]['mimeType'] = 'image/png'; doc['buffers'] = [{'byteLength': len(body)}]
         head = json.dumps(doc, separators=(',', ':')).encode(); head += b' ' * (-len(head) % 4)
         Path(path).write_bytes(struct.pack('<4sII', b'glTF', 2, 28 + len(head) + len(body)) + struct.pack('<I4s', len(head), b'JSON') + head + struct.pack('<I4s', len(body), b'BIN\0') + body)
+
+
+def facing(points):
+    """Degrees that the dog is turned away from +Z: along the trunk, towards the end with the head."""
+    y = points[:, 1]; h = (y - y.min()) / np.ptp(y); trunk = points[(h > .42) & (h < .68)][:, (0, 2)]; mid = np.median(trunk, 0); along = np.linalg.eigh(np.cov((trunk - mid).T))[1][:, 1]
+    along = along * np.sign(((points[h > .8][:, (0, 2)] - mid) @ along).mean()); return float(np.degrees(np.arctan2(along[0], along[1])))
+
+
+def straighten(path, limit=30):
+    """Turn a mesh that was generated facing another way to face +Z. Returns the degrees it was off, or 0."""
+    g = Glb(Path(path).read_bytes()); off = facing(surface_points(g, 100_000)[0])
+    if abs(off) < limit: return 0
+    c, s = np.cos(np.radians(off)), np.sin(np.radians(off)); part = [p for m in g.doc['meshes'] for p in m['primitives']][0]; body = bytearray(g.bin)
+    for name in ('POSITION', 'NORMAL'):
+        i = part['attributes'][name]; a = g.doc['accessors'][i]; v = g.doc['bufferViews'][a['bufferView']]; d = np.ndarray((a['count'], 3), '<f4', body, v.get('byteOffset', 0) + a.get('byteOffset', 0), (v.get('byteStride') or 12, 4)); x, z = d[:, 0].copy(), d[:, 2].copy(); d[:, 0], d[:, 2] = c * x - s * z, s * x + c * z
+        if 'min' in a: a['min'], a['max'] = d.min(0).tolist(), d.max(0).tolist()
+    g.bin = bytes(body); g.save(path, g.texture); return round(off)
 
 
 def surface_points(g, count, seed=0):

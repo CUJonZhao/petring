@@ -72,6 +72,13 @@ class PaintTest(unittest.TestCase):
         with self.assertRaisesRegex(P.PaintError, 'do not line up'): P.paint(self.dir / 'cross.png', self.dir / 'd.glb', self.dir / 'o.glb')
         self.assertFalse((self.dir / 'o.glb').exists())
 
+    def test_dog_facing_another_way_is_turned(self):
+        from test_fix_paws import dog
+        import tempfile; from fix_paws import write_glb
+        with tempfile.TemporaryDirectory() as t:
+            a = Path(t) / 'a.glb'; dog(a); g = P.Glb(a.read_bytes()); self.assertEqual(P.straighten(a), 0); c, s = np.cos(np.radians(-90)), np.sin(np.radians(-90)); turn = lambda v: np.stack([c * v[:, 0] + s * v[:, 2], v[:, 1], c * v[:, 2] - s * v[:, 0]], 1)
+            write_glb(a, turn(g.verts), turn(g.normals), g.uv, g.faces, g.texture); self.assertEqual(P.straighten(a), -90); h = P.Glb(a.read_bytes()); self.assertLess(np.abs(h.verts - g.verts).max(), .01); self.assertLess(np.abs(h.normals - g.normals).max(), .02)
+
     def test_joined_legs_are_found(self):
         self.assertGreaterEqual(P.legs_apart(self.dog()), P.LEGS_APART); self.assertLess(P.legs_apart(self.dog(joined=True)), P.LEGS_APART)
 

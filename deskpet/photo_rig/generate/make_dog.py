@@ -129,7 +129,8 @@ def finish(out, run):
     try:
         import paint_from_photo as P
         mesh = out / run['file']; painted = out / f"{mesh.stem}-photo.glb"; painted.unlink(missing_ok=True)
-        run['legs_apart'] = P.legs_apart(P.Glb(mesh.read_bytes())); run['legs_ok'] = run['legs_apart'] >= P.LEGS_APART
+        import guess_joints as G
+        run['turned'] = P.straighten(mesh); g = P.Glb(mesh.read_bytes()); run['legs_apart'] = P.legs_apart(g); run['three_legs'] = bool(G.Shape(P.surface_points(g, 400_000)[0]).three_legs()); run['legs_ok'] = bool(run['legs_apart'] >= P.LEGS_APART) and not run['three_legs']
         run.update(P.paint(out / 'cutout.png', mesh, painted)); run['painted_file'] = painted.name
     except Exception as e: run['paint_error'] = f'{type(e).__name__}: {e}'
 

@@ -19,6 +19,8 @@ JOINTS = ['nose', 'poll', 'neck_base', 'hips', 'tail_base', 'tail_mid', 'tail_ti
 BUSY = ('checking', 'waiting', 'making', 'rigging')
 RIG_ADVICE = (('swapped', '左右或前后的腿标反了，请检查关节'), ('not in order', '有一条腿的关节上下顺序不对'), ('not level', '脖子根和尾巴根的位置不对'), ('no length', '有两个关节重叠在一起'), ('no weight', '有关节在身体外面'))
 
+LEAKY = '这一版模型有破洞，走路时身体可能会裂开。建议点“重新生成一版”'      # no inside, so nearly every joint counts as outside
+
 
 class Dog:
     """State of one dog; every change is written to disk at once."""
@@ -88,7 +90,7 @@ class Site:
         pick = run if d['again'] and run.get('legs_ok') else M.best(runs)
         if not pick:
             broken = all('error' in r for r in runs)
-            return d.set(status='failed', again=False, problem='生成程序没能运行，请稍后再试' if broken else '试了几次，腿都粘在一起。请换一张四条腿分得更开的照片', detail=runs[-1].get('error'))
+            return d.set(status='failed', again=False, problem='生成程序没能运行，请稍后再试' if broken else '试了几次，腿都粘在一起或少了一条。请换一张四条腿都看得清、分得开的照片', detail=runs[-1].get('error'))
         shutil.copyfile(d.folder / pick.get('painted_file', pick['file']), d.folder / 'own.glb'); d.set(paws=self.better_paws(d.folder)); (d.folder / 'joints.json').unlink(missing_ok=True); d.set(chosen=pick['seed'], side=pick.get('side', 'right'), turned=False, again=False); self.rig(d)
 
     def better_paws(self, folder):
@@ -121,7 +123,7 @@ class Site:
         if r.returncode or not part.is_file():
             error = next((l.split('error: ', 1)[1] for l in said.splitlines() if '[rig] error: ' in l), said[-400:]); M.say(f'{d.folder.name}: {error}')
             return d.set(status='failed' if not d['walk'] else 'done', problem='装骨骼没有成功：' + next((zh for en, zh in RIG_ADVICE if en in error), '请调整关节后再试'), detail=error, fix_joints=True)
-        report = json.loads((d.folder / 'walk.part.report.json').read_text(encoding='utf-8')); os.replace(part, d.folder / 'walk.glb'); d.set(status='done', walk=report['walk'], warnings=report['warnings'], fix_joints=False, problem=None)
+        report = json.loads((d.folder / 'walk.part.report.json').read_text(encoding='utf-8')); os.replace(part, d.folder / 'walk.glb'); d.set(status='done', walk=report['walk'], warnings=report['warnings'], fix_joints=False, problem=LEAKY if any(w.startswith('joints outside') and w.count(',') >= 9 for w in report['warnings']) else None)
 
     # ---- what the page sees
     def view(self, d):
