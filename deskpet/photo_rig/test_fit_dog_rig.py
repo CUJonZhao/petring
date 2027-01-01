@@ -105,6 +105,11 @@ class FitTest(unittest.TestCase):
         report, _, _, j = self.fit((1.0, .35, .45, .05, False), clicked=True); scale = F.BODY_LENGTH / 1.0
         for t in F.LEGS: self.assertAlmostEqual(report['joints'][f'{t}_mid'][0], j[f'{t}_mid'].x * scale, delta=.06)
 
+    def test_specks_are_left_out_of_the_proxy(self):
+        write_dog(self.dir, BUILDS['dane']); bpy.ops.mesh.primitive_cube_add(size=.06, location=(0, 0, 3)); speck = bpy.context.object
+        dog = bpy.data.objects['dog']; F.select([dog, speck], dog); bpy.ops.object.join(); proxy = F.make_proxy(dog)
+        self.assertGreater(max(v.co.z for v in dog.data.vertices), 2.9); self.assertLess(max(v.co.z for v in proxy.data.vertices), 2)
+
     def test_output_opens_again(self):
         for out in ('o.glb', 'o.usdz'):
             with self.subTest(out):

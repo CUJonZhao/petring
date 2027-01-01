@@ -31,4 +31,4 @@ blender --background --python fit_dog_rig.py -- dog.glb dog.joints.json dog-rigg
 
 - 下颌和眼皮骨骼只占位，没有权重。
 - 只有走路；现有 `Delta-clip-*.usdz` 是按 Delta 的体型烘焙的，还不能直接用在别的狗上。
-- 还没有用照片生成的网格测试。
+- 2027-01-01 用一张 Delta 真实照片生成的网格跑通了走路；其他狗还没测试。

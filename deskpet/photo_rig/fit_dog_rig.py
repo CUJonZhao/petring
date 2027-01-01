@@ -12,6 +12,7 @@ length. Its left side is then +X. Any skeleton already in the file is discarded.
 import argparse, json, math, sys
 from pathlib import Path
 import bpy
+import bmesh      # only importable after bpy
 from mathutils import Matrix, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
 
@@ -100,14 +101,30 @@ def normalise(mesh, joints):
 
 
 # ---- joints ------------------------------------------------------------------
-def make_proxy(mesh):
+def make_proxy(mesh, voxel=VOXEL):
     """A closed voxel copy: fur made of loose shards cannot be weighted or probed directly."""
     p = mesh.copy(); p.data = mesh.data.copy(); p.name = 'proxy'; bpy.context.scene.collection.objects.link(p)
     p.data.materials.clear()
-    r = p.modifiers.new('r', 'REMESH'); r.mode = 'VOXEL'; r.voxel_size = VOXEL
+    r = p.modifiers.new('r', 'REMESH'); r.mode = 'VOXEL'; r.voxel_size = voxel
     select([p], p); bpy.ops.object.modifier_apply(modifier='r')
     if not p.data.polygons: raise RigError('the mesh is empty after remeshing')
+    drop_specks(p.data)
     return p
+
+
+def drop_specks(data):
+    """Remove loose bits under 1% of the vertices: bubbles inside generated meshes make the weight solver fail."""
+    b = bmesh.new(); b.from_mesh(data); seen = set(); specks = []
+    for start in b.verts:
+        if start in seen: continue
+        seen.add(start); part = [start]
+        for v in part:      # grows while it is read
+            for e in v.link_edges:
+                w = e.other_vert(v)
+                if w not in seen: seen.add(w); part.append(w)
+        if len(part) < .01 * len(b.verts): specks += part
+    if specks: bmesh.ops.delete(b, geom=specks, context='VERTS'); b.to_mesh(data)
+    b.free()
 
 
 def probe(mesh, keep=True):
@@ -193,9 +210,12 @@ def make_armature(table):
 
 
 # ---- weights -----------------------------------------------------------------
-def bind(mesh, proxy, A):
-    select([proxy, A], A); bpy.ops.object.parent_set(type='ARMATURE_AUTO')
-    bare = sum(1 for v in proxy.data.vertices if not any(g.weight > 1e-4 for g in v.groups))
+def bind(mesh, A):
+    for size in (1, 1.25, 1.5, 2):      # the solver sometimes fails at one size and works at the next
+        proxy = make_proxy(mesh, VOXEL * size); select([proxy, A], A); bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+        bare = sum(1 for v in proxy.data.vertices if not any(g.weight > 1e-4 for g in v.groups))
+        if bare <= .02 * len(proxy.data.vertices): break
+        if size < 2: bpy.data.objects.remove(proxy)
     if bare > .02 * len(proxy.data.vertices): raise RigError(f'{bare}/{len(proxy.data.vertices)} proxy vertices got no weight: are the joints inside the body?')
     if bare: fill_bare(proxy)
     for g in proxy.vertex_groups: mesh.vertex_groups.new(name=g.name)
@@ -207,7 +227,7 @@ def bind(mesh, proxy, A):
     bpy.ops.object.vertex_group_normalize_all(group_select_mode='ALL', lock_active=False)
     bare = sum(1 for v in mesh.data.vertices if not any(g.weight > 1e-4 for g in v.groups))
     if bare: raise RigError(f'{bare} model vertices have no weight after transfer')
-    mesh.parent = A; mesh.modifiers.new('a', 'ARMATURE').object = A
+    bpy.data.objects.remove(proxy); mesh.parent = A; mesh.modifiers.new('a', 'ARMATURE').object = A
 
 
 def fill_bare(proxy):
@@ -354,7 +374,7 @@ def rig(mesh_path, joints_path, output, blend=None, preview_path=None):
     outside = [n for n, p in j.items() if n not in ('nose', 'tail_tip') and not inside(tree, p)]
     if outside: warnings.append('joints outside the body: ' + ', '.join(outside))
     for a, b in fused_legs(proxy, j): warnings.append(f'legs {a} and {b} are joined below the knee')
-    A = make_armature(bone_table(j)); bind(mesh, proxy, A); bpy.data.objects.remove(proxy)
+    bpy.data.objects.remove(proxy); A = make_armature(bone_table(j)); bind(mesh, A)
     legs, walk = bake_walk(A)
     for t, l in legs.items():
         if l.backwards: warnings.append(f'leg {t} bends the wrong way: check its middle joint')

@@ -12,4 +12,4 @@
 
 `trellis2_dog.json` 由 Comfy-Org 的官方模板 `3d_pixal3d_trellis2_image_to_model` 精简而来。`python test_make_dog.py` 不需要显卡。
 
-状态：流程已在 ComfyUI v0.50.0 上通过节点校验，还没有在 RTX 5080 上实际生成过。
+实测（2027-01-01，RTX 5080 16GB，1024 分辨率，每张图 3 个版本）：每个版本 39–66 秒，整卡显存峰值 13.1–15.5 GB，其中含其他程序的占用。
