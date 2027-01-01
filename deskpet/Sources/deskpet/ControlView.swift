@@ -32,6 +32,8 @@ struct ControlView: View {
                             .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
                         Label(store.behavior.title, systemImage: store.behavior.symbol)
                             .font(.subheadline.weight(.semibold))
+                        Text("来源：\(store.eventSource)")
+                            .font(.caption).foregroundStyle(.secondary)
                         Text(store.modelURL != nil ? "当前使用导入的 3D 模型" :
                              store.builtInModel == .rodin ? "当前为写实 Delta（Rodin）" : "当前为动画 Delta（原版）")
                             .font(.caption).foregroundStyle(.secondary)
@@ -88,7 +90,7 @@ struct ControlView: View {
                             Text(store.connectionStatus)
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                        Text("事件协议 v1：需提供 device_id、sequence、observed_at、expires_at、source、state 和 confidence。支持 idle、rest、walk、drink、bark、unknown；事件过期或 15 秒无有效消息时显示无法判断，断线后自动重试。")
+                        Text("事件协议 v1：需提供 device_id、sequence、observed_at、expires_at、source、state 和 confidence。支持 idle、rest、active、walk、drink、bark、unknown；事件过期或 15 秒无有效消息时显示无法判断，断线后自动重试。")
                             .font(.caption).foregroundStyle(.secondary)
                             .textSelection(.enabled)
                     }

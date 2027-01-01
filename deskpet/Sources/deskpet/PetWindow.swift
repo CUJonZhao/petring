@@ -59,6 +59,7 @@ private struct PetOverlayView: View {
                 Image(systemName: store.behavior.symbol)
                 Text(store.behavior.title)
                 if store.isStreamDriven, store.lastEventAt != nil {
+                    Text("· \(store.eventSource)")
                     Text("· \(store.lastEventAt!, style: .relative)前")
                 }
             }

@@ -41,7 +41,21 @@ python3 scripts/mock_gateway.py
 
 Then enter `ws://127.0.0.1:8765/events` in the app and click Connect.
 Use `python3 scripts/mock_gateway.py --drop-after 2` to test reconnect, or
-`--pause-after 2` to test the 20-second no-event watchdog.
+`--pause-after 2` to test the 20-second no-event watchdog. `--faults` slips a malformed,
+stale, replayed or low-confidence event in after each good one; the app must ignore them.
+
+To drive the pet with real recordings, replay collar `.bin` files the same way:
+
+```sh
+python3 scripts/replay_gateway.py --dry-run FIRST.bin SECOND.bin   # print the timeline only
+python3 scripts/replay_gateway.py --speed 5 FIRST.bin SECOND.bin
+```
+
+The replay keeps the real gap between recordings, so the pet shows "unknown" there. It sends
+only `active`, `idle` (still) and `rest` (still for 30 s), from the amplitude threshold in
+`experiments/gait_analysis.py`. That threshold comes from a hand-carried walk and has not been
+checked against labelled dog data, and the confidence it sends is a fixed placeholder.
+The app labels this source 录制回放 so it cannot be taken for a live collar.
 
 Protocol and local stream checks (using Apple Command Line Tools):
 
@@ -49,6 +63,8 @@ Protocol and local stream checks (using Apple Command Line Tools):
 bash scripts/test_event_protocol.sh
 bash scripts/test_event_stream.sh
 bash scripts/test_event_stream.sh watchdog
+bash scripts/test_event_stream.sh faults
+python3 Tests/test_replay_gateway.py
 ```
 
 ## Event contract
@@ -59,13 +75,14 @@ The app accepts WebSocket text or binary JSON messages such as:
 {"device_id":"delta-1","sequence":1762531200000,"observed_at":"2026-11-07T16:00:00Z","expires_at":"2026-11-07T16:00:15Z","source":"collar","state":"walk","confidence":0.9}
 ```
 
-All fields are required. `state` is `idle`, `rest`, `walk`, `drink`, `bark`, or `unknown`.
+All fields are required. `state` is `idle`, `rest`, `active`, `walk`, `drink`, `bark`, or `unknown`.
+`active` means moving without a claim about how; send `walk` only from a classifier that can tell.
 `sequence` must increase for each `device_id`, including across gateway restarts. UTC clocks
 must be synchronized: the app rejects expired events, events observed more than 30 seconds
 in the future, and validity windows over 60 seconds. Messages with confidence below `0.6`
 or outside 0–1 are ignored. The gateway should send a fresh state heartbeat at least every
 10 seconds. The app uses receive time for the 15-second local freshness limit and also
 honors `expires_at`. Replays and out-of-order sequences are ignored across reconnects.
-The mock gateway uses `source: "simulator"`; a future collar can use `"collar"`.
+The mock gateway uses `source: "simulator"` and the replay gateway `"replay"`; a future collar can use `"collar"`.
 This is still a development interface. Pairing, authentication, and a secure cloud relay
 remain for the hardware integration phase. Use `wss://` for any nonlocal connection.

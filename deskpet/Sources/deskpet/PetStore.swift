@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 enum PetBehavior: String, Codable, CaseIterable, Identifiable {
-    case idle, rest, walk, drink, bark, unknown
+    case idle, rest, active, walk, drink, bark, unknown
 
     var id: String { rawValue }
 
@@ -10,7 +10,8 @@ enum PetBehavior: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .idle: "待机"
         case .rest: "安静休息"
-        case .walk: "正在活动"
+        case .active: "正在活动"
+        case .walk: "正在走路"
         case .drink: "可能在喝水"
         case .bark: "检测到叫声"
         case .unknown: "暂时无法判断"
@@ -21,6 +22,7 @@ enum PetBehavior: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .idle: "pawprint.fill"
         case .rest: "moon.zzz.fill"
+        case .active: "hare.fill"
         case .walk: "figure.walk"
         case .drink: "drop.fill"
         case .bark: "waveform"
@@ -220,7 +222,7 @@ final class PetStore: ObservableObject {
             self.isStreamDriven = true
             self.eventExpiresAt = event.expiresAt
             self.accept(state: event.state,
-                        source: event.source == "simulator" ? "模拟网关" : "实时设备",
+                        source: Self.sourceTitle(event.source),
                         at: receivedAt)
         }
         client.onStatus = { [weak self, weak client] status in
@@ -242,6 +244,15 @@ final class PetStore: ObservableObject {
         if isStreamDriven { behavior = .unknown }
         isStreamDriven = false
         eventExpiresAt = nil
+    }
+
+    /// A replay must never read as live: only other sources count as a device.
+    private static func sourceTitle(_ source: String) -> String {
+        switch source {
+        case "simulator": "模拟网关"
+        case "replay": "录制回放"
+        default: "实时设备"
+        }
     }
 
     private func accept(state: PetBehavior, source: String, at date: Date) {

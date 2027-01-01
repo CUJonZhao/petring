@@ -2,7 +2,7 @@ import Foundation
 
 // Compiled with the production PetEvent.swift when XCTest is unavailable in CLT.
 enum PetBehavior: String, Decodable {
-    case idle, rest, walk, drink, bark, unknown
+    case idle, rest, active, walk, drink, bark, unknown
 }
 
 @main

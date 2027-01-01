@@ -199,7 +199,9 @@ struct PetSceneView: NSViewRepresentable {
             view.pointOfView = cameraNode
         }
 
-        func animate(_ behavior: PetBehavior) {
+        func animate(_ requested: PetBehavior) {
+            // "Active" only says Delta is moving. It borrows the walk clip; the label stays general.
+            let behavior: PetBehavior = requested == .active ? .walk : requested
             guard behavior != lastBehavior else { return }
             lastBehavior = behavior
             if rigged {
@@ -242,7 +244,7 @@ struct PetSceneView: NSViewRepresentable {
                                               .rotateBy(x: 0, y: -0.56, z: 0, duration: 0.48),
                                               .rotateBy(x: 0, y: 0.28, z: 0, duration: 0.24)])
             switch behavior {
-            case .walk:
+            case .walk, .active:
                 actor.runAction(.repeatForever(.sequence([.moveBy(x: 0, y: 0.07, z: 0, duration: 0.22),
                                                            .moveBy(x: 0, y: -0.07, z: 0, duration: 0.22)])))
                 for (index, leg) in legs.enumerated() {
@@ -494,7 +496,7 @@ struct PetSceneView: NSViewRepresentable {
                 } else {
                     idleRodin(fade: fade)
                 }
-            case .walk:
+            case .walk, .active:
                 playRodin(.walk, fade: fade)
             case .rest:
                 rodinIsLow = true
@@ -710,7 +712,7 @@ struct PetSceneView: NSViewRepresentable {
                     .moveBy(x: 0, y: 0.010, z: 0, duration: 1.3),
                     .moveBy(x: 0, y: -0.010, z: 0, duration: 1.3)
                 ])), forKey: "breathe")
-            case .walk:
+            case .walk, .active:
                 startGait(cycles: nil)
                 tail?.runAction(wag, forKey: "wag")
             case .rest:
