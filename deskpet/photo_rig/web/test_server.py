@@ -23,12 +23,12 @@ def photo(fmt='JPEG'): b = io.BytesIO(); Image.new('RGB', (64, 48), (90, 60, 30)
 
 class SiteTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.tmp = tempfile.TemporaryDirectory(); self.home = Path(self.tmp.name); self.verdict = OK; self.legs = [True] * 9; self.match = .95; self.made = []
+        self.tmp = tempfile.TemporaryDirectory(); self.home = Path(self.tmp.name); self.verdict = OK; self.legs = [True] * 9; self.match = .95; self.made = []; self.stumps = False
         (self.home / 'fit_dog_rig.py').write_text(RIG)
         def cut(comfy, path, out, finder): (out / 'cutout.png').write_bytes(photo('PNG')); return self.verdict
         def one(comfy, image, out, seed):
             self.made.append(seed); (out / f'seed{seed}.glb').write_bytes(b'%d' % seed); (out / f'seed{seed}-photo.glb').write_bytes(b'p%d' % seed); return {'seed': seed, 'file': f'seed{seed}.glb', 'painted_file': f'seed{seed}-photo.glb', 'legs_ok': self.legs[seed - 1], 'match': self.match, 'side': 'left'}
-        patches = [mock.patch.object(S.M, 'cut_out', cut), mock.patch.object(S.M, 'one_version', one), mock.patch.object(S.M, 'say'), mock.patch.object(S, 'RIG', self.home), mock.patch.object(S.Site, 'warm_up'), mock.patch.object(S.Site, 'need_comfy'), mock.patch.object(S.M.Comfy, 'upload', return_value='x.png'), mock.patch.object(S.Site, 'guess', lambda s, d, turned=False: ({**GOOD_JOINTS, 'nose': [0, 1, -1 if turned else 1]}, True))]
+        patches = [mock.patch.object(S.M, 'cut_out', cut), mock.patch.object(S.M, 'one_version', one), mock.patch.object(S.M, 'say'), mock.patch.object(S, 'RIG', self.home), mock.patch.object(S.Site, 'warm_up'), mock.patch.object(S.Site, 'need_comfy'), mock.patch.object(S.M.Comfy, 'upload', return_value='x.png'), mock.patch.dict(sys.modules, fix_paws=mock.Mock(stumps=lambda p: self.stumps, fix=lambda a, b: bool(Path(b).write_bytes(b'paws')))), mock.patch.object(S.Site, 'guess', lambda s, d, turned=False: ({**GOOD_JOINTS, 'nose': [0, 1, -1 if turned else 1]}, True))]
         for p in patches: p.start(); self.addCleanup(p.stop)
         self.site = S.Site(self.home, rig_python=sys.executable); await self.serve()
     async def serve(self):
@@ -54,6 +54,11 @@ class SiteTest(unittest.IsolatedAsyncioTestCase):
         self.verdict = BAD; self.site.start(); await self.add(); d = await self.until('refused'); self.assertEqual((d['check']['advice'], self.made), (['看不清腿'], [])); await self.web.post(f"/api/dogs/{d['id']}/make", headers=HEAD); await self.until('done')
 
     async def test_joined_legs_give_up_after_a_few_tries(self): self.legs = [False] * 9; self.site.start(); await self.add(); d = await self.until('failed'); self.assertEqual(self.made, [1, 2, 3, 4]); self.assertIn('粘', d['problem'])
+
+    async def test_paws(self):
+        self.stumps = True; self.site.start(); await self.add(); d = await self.until('done'); at = f"/api/dogs/{d['id']}"; read = lambda: self.web.get(at + '/file/dog.glb'); self.assertTrue(d['paws']); self.assertEqual(await (await read()).read(), b'paws')
+        await self.web.post(at + '/paws', headers=HEAD); d = await self.until('done'); self.assertFalse(d['paws']); self.assertEqual(await (await read()).read(), b'p1')
+        await self.web.post(at + '/paws', headers=HEAD); d = await self.until('done'); self.assertTrue(d['paws']); self.assertEqual(await (await read()).read(), b'paws')
 
     async def test_joints(self):
         self.site.start(); await self.add(); d = await self.until('done'); at = f"/api/dogs/{d['id']}/joints"; self.assertEqual((await (await self.web.get(at + '?turned=1')).json())['joints']['nose'], [0, 1, -1])

@@ -89,11 +89,30 @@ class Site:
         if not pick:
             broken = all('error' in r for r in runs)
             return d.set(status='failed', again=False, problem='生成程序没能运行，请稍后再试' if broken else '试了几次，腿都粘在一起。请换一张四条腿分得更开的照片', detail=runs[-1].get('error'))
-        shutil.copyfile(d.folder / pick.get('painted_file', pick['file']), d.folder / 'dog.glb'); (d.folder / 'joints.json').unlink(missing_ok=True); d.set(chosen=pick['seed'], side=pick.get('side', 'right'), turned=False, again=False); self.rig(d)
+        shutil.copyfile(d.folder / pick.get('painted_file', pick['file']), d.folder / 'own.glb'); d.set(paws=self.better_paws(d.folder)); (d.folder / 'joints.json').unlink(missing_ok=True); d.set(chosen=pick['seed'], side=pick.get('side', 'right'), turned=False, again=False); self.rig(d)
+
+    def better_paws(self, folder):
+        """Writes dog.glb. Paws that came out as stumps, as they do in grass, are replaced."""
+        import fix_paws
+        try:
+            if fix_paws.stumps(folder / 'own.glb') and fix_paws.fix(folder / 'own.glb', folder / 'dog.glb'): return True
+        except Exception: traceback.print_exc()
+        shutil.copyfile(folder / 'own.glb', folder / 'dog.glb'); return False
 
     def guess(self, d, turned=False):
         from guess_joints import guess_file
         joints, sure = guess_file(d.folder / 'dog.glb', turned); return joints, sure
+
+    def do_paws(self, d):
+        """Put sculpted paws on, or the generated ones back. The joints stay where they are."""
+        import fix_paws; own, dog = d.folder / 'own.glb', d.folder / 'dog.glb'
+        if d['paws']: shutil.copyfile(own, dog); d.set(paws=False)
+        else:
+            if not own.is_file(): shutil.copyfile(dog, own)
+            part = d.folder / 'dog.part.glb'
+            if not fix_paws.fix(own, part): return d.set(status='done', problem='四只脚连在一起，没法换爪子')
+            os.replace(part, dog); d.set(paws=True)
+        self.rig(d)
 
     def do_rig(self, d):
         file = d.folder / 'joints.json'
@@ -107,7 +126,7 @@ class Site:
     # ---- what the page sees
     def view(self, d):
         ahead = sum(1 for x in self.dogs.values() if x is not d and x['status'] in ('waiting', 'making') and (x['status'] == 'making' or x['queued'] < d['queued'])) if d['status'] == 'waiting' else 0
-        keep = {k: d[k] for k in ('name', 'status', 'check', 'problem', 'created', 'version', 'walk', 'by_hand', 'fix_joints', 'turned', 'side')}; began = d['began'] if d['status'] == 'making' else None
+        keep = {k: d[k] for k in ('name', 'status', 'check', 'problem', 'created', 'version', 'walk', 'by_hand', 'fix_joints', 'turned', 'side', 'paws')}; began = d['began'] if d['status'] == 'making' else None
         return {'id': d.folder.name, **keep, 'busy': d['status'] in BUSY, 'ahead': ahead, 'elapsed': round(time.time() - began) if began else None, 'stamp': d['changed'], 'files': [f for f in FILES if (d.folder / f).is_file()], 'versions': sum('file' in r for r in d['runs'] or [])}
 
 
@@ -163,6 +182,12 @@ def build(site, port):
         d = idle(dog(request))
         if not (d.folder / 'cutout.png').is_file(): refuse('这张照片里没有找到狗')
         made = len(d['runs'] or []); d.set(queued=time.time(), again=d['status'] == 'done'); site.make(d, made + (1 if d['status'] == 'done' else TRIES)); return web.json_response(site.view(d))
+
+    @routes.post('/api/dogs/{id}/paws')
+    async def paws(request):
+        d = idle(dog(request))
+        if not (d.folder / 'dog.glb').is_file(): refuse('模型还没有生成', 409)
+        d.set(status='rigging', problem=None); site.cpu.put((0, next(site.order), d, site.do_paws)); return web.json_response(site.view(d))
 
     @routes.get('/api/dogs/{id}/joints')
     async def joints(request):

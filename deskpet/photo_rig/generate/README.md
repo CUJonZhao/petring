@@ -38,6 +38,16 @@ python paint_from_photo.py cutout.png seed2.glb seed2-photo.glb --check match.pn
 
 2027-01-01 在两张 Delta 图的 6 个网格上测试：轮廓重合 0.93–0.96，粘腿的 2 个都被挑出，其余 4 个都通过。其他狗还没测试。测试：`python test_paint_from_photo.py`。
 
+## 换爪子
+
+照片里爪子被草挡住、或拍得模糊时，生成的爪子常是没有脚趾的木桩。`fix_paws.py` 把它切掉，换上按狗爪结构雕好的爪子（`assets/paw.npz`），粗细、位置和毛色跟着这条腿走：
+
+```sh
+python fix_paws.py seed2-photo.glb seed2-paws.glb
+```
+
+它是合理的狗爪，不是这只狗自己的爪子。四只脚连在一起时不换。网站在爪子明显太小时自动换（爪印面积不到小腿截面的 1.7 倍，门槛按 12 个模型定），也可以在网页上手动换或恢复。长毛腿的接口处可能看得出一圈。要改爪子的形状，改 `assets/sculpt_paw.py` 后重新运行（另需 scikit-image 和 xatlas）。测试：`python test_fix_paws.py`。
+
 ## 换其他狗测试
 
 `fetch_test_photos.py` 从 Wikimedia Commons 下载 9 张不同体型的狗照片和 12 张检查用的难照片，并写出作者和许可（`CREDITS.txt`）。照片只放本机，不进仓库。
