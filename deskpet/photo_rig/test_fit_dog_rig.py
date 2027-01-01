@@ -6,6 +6,7 @@ The dogs are capsules, so this tests the code, not how well real generated meshe
 """
 import json, math, tempfile, unittest
 from pathlib import Path
+from unittest import mock
 import bpy
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
@@ -76,10 +77,10 @@ class FitTest(unittest.TestCase):
             bone = A.pose.bones[F.LEGS[t][2] + '_' + t]; rest = bone.bone.head_local.copy(); pos = []
             for i in range(F.FRAMES + 1): S.frame_set(i + 1); pos.append(bone.head.copy())
             self.assertLess((pos[0] - pos[-1]).length, 1e-4)
+            floor = min(p.z for p in pos); self.assertAlmostEqual(floor, rest.z, delta=.03)     # soles are put on the floor
             for i in range(F.FRAMES):
-                self.assertGreater(pos[i].z, rest.z - 1e-3)
                 if (i / F.FRAMES + F.PHASE[t]) % 1 < F.STANCE - 1 / F.FRAMES:
-                    self.assertAlmostEqual(pos[i].z, rest.z, delta=2e-3); self.assertAlmostEqual(pos[i + 1].y - pos[i].y, step, delta=2e-3)
+                    self.assertAlmostEqual(pos[i].z, floor, delta=2e-3); self.assertAlmostEqual(pos[i + 1].y - pos[i].y, step, delta=2e-3)
 
     def test_builds(self):
         for name, build in BUILDS.items():
@@ -100,6 +101,22 @@ class FitTest(unittest.TestCase):
                 want, _, _, _ = self.fit(build); got, _, A, _ = self.fit(build, place=place, clicked=True, web=True)
                 for n, p in want['joints'].items(): self.assertLess((Vector(p) - Vector(got['joints'][n])).length, .06, n)
                 self.check_walk(got, A)
+
+    def test_uneven_stance_is_evened_out(self):
+        """A show dog stands with one hind leg far back and higher; walking, both take the same steps on the floor."""
+        plain = joints_for
+        def stacked(*b):
+            j = plain(*b); j['hr_mid'] += Vector((0, .12, .02)); j['hr_ankle'] += Vector((0, .30, .03)); return j
+        with mock.patch(f'{__name__}.joints_for', stacked): report, mesh, A, j = self.fit(BUILDS['dane'])
+        self.check_walk(report, A); S = bpy.context.scene; reach = {}; graph = bpy.context.evaluated_depsgraph_get()
+        for t in ('hl', 'hr'):
+            ys = []; lows = []; side = 1 if t == 'hl' else -1
+            for i in range(F.FRAMES):
+                S.frame_set(i + 1); y = A.pose.bones['foot_' + t].head.y; ys.append(y)
+                if (i / F.FRAMES + F.PHASE[t]) % 1 < F.STANCE - 1 / F.FRAMES:
+                    e = mesh.evaluated_get(graph); lows.append(min(v.co.z for v in e.data.vertices if v.co.x * side > 0 and abs(v.co.y - y) < .15))
+            reach[t] = (min(ys), max(ys)); self.assertLess(max(map(abs, lows)), .015)
+        for a, b in zip(reach['hl'], reach['hr']): self.assertAlmostEqual(a, b, delta=.01)
 
     def test_elbow_hidden_by_the_chest(self):
         report, _, _, j = self.fit((1.0, .35, .45, .05, False), clicked=True); scale = F.BODY_LENGTH / 1.0

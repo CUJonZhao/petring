@@ -245,7 +245,8 @@ def fill_bare(proxy):
 
 def fused_legs(proxy, j):
     """Pairs of legs that are one piece well below the elbows and knees; long chest fur may close the gap higher up."""
-    level = .6 * min(j[f'{t}_mid'].z for t in LEGS); vs = proxy.data.vertices
+    level = min(.6 * min(j[f'{t}_mid'].z for t in LEGS), 1.25 * min(j[f'{t}_ankle'].z for t in LEGS))     # the chest of a short-legged dog hangs below the elbows
+    vs = proxy.data.vertices
     parent = {v.index: v.index for v in vs if v.co.z < level}
     def root(i):
         while parent[i] != i: parent[i] = parent[parent[i]]; i = parent[i]
@@ -297,15 +298,28 @@ def foot_path(u, stride, lift):
     return Vector((0, stride * (.5 - e), lift * math.sin(math.pi * s) ** 2)), 40 * math.sin(math.pi * s) * (1 - s)
 
 
-def bake_walk(A):
-    bones = A.data.bones; legs = {t: Leg(bones, t) for t in LEGS}
+def neutral_feet(legs, mesh):
+    """Where each ankle belongs while walking, as an offset from the photo's pose: a pair of legs level with each
+    other and not far behind or ahead of the hip, with the sole on the floor. Show dogs stand stretched and uneven."""
+    out = {}; vs = [v.co for v in mesh.data.vertices]
+    for pair in (('fl', 'fr'), ('hl', 'hr')):
+        top = sum(legs[t].top.y for t in pair) / 2; ankle = sum(legs[t].ankle.y for t in pair) / 2; size = sum((legs[t].ankle - legs[t].top).length for t in pair) / 2
+        y = top + min(max(ankle - top, -.2 * size), .2 * size)
+        for t in pair:
+            a = legs[t].ankle; sole = sorted(v.z for v in vs if v.z < a.z and abs(v.x - a.x) < .25 * a.z + .04 and -a.z - .04 < v.y - a.y < .5 * a.z + .02)
+            low = sole[len(sole) // 50] if sole else 0; out[t] = Vector((0, y - a.y, -min(max(low, -.25 * a.z), .25 * a.z)))
+    return out
+
+
+def bake_walk(A, mesh):
+    bones = A.data.bones; legs = {t: Leg(bones, t) for t in LEGS}; home = neutral_feet(legs, mesh)
     size = min((l.ankle - l.top).length for l in legs.values()); stride, lift, bob = .55 * size, .16 * size, .012 * size
     drop = 0
     for _ in range(60):     # lower the body until no leg is over-stretched
         worst = 0
         for t, l in legs.items():
             for i in range(FRAMES):
-                off, _p = foot_path(i / FRAMES + PHASE[t], stride, lift); l.solve(Vector((0, 0, bob - drop)), off); worst = max(worst, l.stretch)
+                off, _p = foot_path(i / FRAMES + PHASE[t], stride, lift); l.solve(Vector((0, 0, bob - drop)), home[t] + off); worst = max(worst, l.stretch)
         if worst <= .99: break
         drop += .005 * size
     last = {}
@@ -320,7 +334,7 @@ def bake_walk(A):
         move = Vector((0, 0, bob * math.sin(2 * w) - drop)); hips = A.pose.bones['hips']
         hips.location = hips.bone.matrix_local.to_3x3().inverted() @ move
         for t, l in legs.items():
-            off, pitch = foot_path(u + PHASE[t], stride, lift); U, L = l.solve(move, off); un, ln, fn = l.names
+            off, pitch = foot_path(u + PHASE[t], stride, lift); U, L = l.solve(move, home[t] + off); un, ln, fn = l.names
             put(un, U); put(ln, U.inverted() @ L); put(fn, L.inverted() @ Quaternion(X, math.radians(pitch)))
         put('neck', Quaternion(X, math.radians(2 * math.sin(2 * w))))
         for k in (1, 2, 3): put(f'tail{k}', Quaternion(UP, math.radians(7 * math.sin(w - k * .5))))
@@ -375,7 +389,7 @@ def rig(mesh_path, joints_path, output, blend=None, preview_path=None):
     if outside: warnings.append('joints outside the body: ' + ', '.join(outside))
     for a, b in fused_legs(proxy, j): warnings.append(f'legs {a} and {b} are joined below the knee')
     bpy.data.objects.remove(proxy); A = make_armature(bone_table(j)); bind(mesh, A)
-    legs, walk = bake_walk(A)
+    legs, walk = bake_walk(A, mesh)
     for t, l in legs.items():
         if l.backwards: warnings.append(f'leg {t} bends the wrong way: check its middle joint')
     if walk['max_stretch'] > .99: warnings.append('a leg is over-stretched in the walk')
