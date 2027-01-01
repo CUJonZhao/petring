@@ -4,7 +4,7 @@
 
 Safe to run again: finished steps are skipped and a broken download resumes.
 """
-import hashlib, os, subprocess, sys, tarfile, time, urllib.error, urllib.request
+import hashlib, os, re, subprocess, sys, tarfile, time, urllib.error, urllib.request
 from pathlib import Path
 
 VERSION = 'v0.50.0'
@@ -39,7 +39,8 @@ def expected_sha256(url):
 def download(url, target, tries=5):
     target = Path(target); part = target.with_name(target.name + '.part')
     if target.is_file(): say(f'already here: {target.name}'); return
-    target.parent.mkdir(parents=True, exist_ok=True); want = expected_sha256(url) if 'huggingface.co' in url else None
+    target.parent.mkdir(parents=True, exist_ok=True); short = re.search(r'-([0-9a-f]{8})\.pth$', url)     # PyTorch puts the start of the hash in the name
+    want = expected_sha256(url) if 'huggingface.co' in url else short and short[1]
     for attempt in range(1, tries + 1):
         have = part.stat().st_size if part.is_file() else 0
         try:
@@ -62,7 +63,7 @@ def download(url, target, tries=5):
         digest = hashlib.sha256()
         with open(part, 'rb') as f:
             while chunk := f.read(1 << 22): digest.update(chunk)
-        if digest.hexdigest() != want: part.unlink(); raise SystemExit(f'[setup] {target.name} is damaged and was removed. Run this again.')
+        if not digest.hexdigest().startswith(want): part.unlink(); raise SystemExit(f'[setup] {target.name} is damaged and was removed. Run this again.')
     part.replace(target); say(f'done: {target.name}')
 
 
@@ -78,6 +79,8 @@ def main():
     pip = [str(python), '-m', 'pip', 'install', '--disable-pip-version-check']
     say('installing PyTorch'); subprocess.run(pip + TORCH, check=True)
     say('installing ComfyUI requirements'); subprocess.run(pip + ['-r', str(app / 'requirements.txt')], check=True)
+    from dog_finder import WEIGHTS, weights_path
+    download(WEIGHTS, weights_path(home))
     for folder, url, _ in MODELS: download(url, app / 'models' / folder / url.rsplit('/', 1)[1])
     subprocess.run([str(python), '-c', "import torch; assert torch.cuda.is_available(), 'PyTorch cannot see the GPU'; torch.ones(8, device='cuda').sum().item(); print('[setup] GPU:', torch.cuda.get_device_name(0), torch.__version__)"], check=True)
     (home / 'READY').write_text(VERSION + '\n'); say('ready. Drag a photo onto make_dog.bat')

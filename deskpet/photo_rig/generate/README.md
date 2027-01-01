@@ -8,6 +8,18 @@
 
 照片要求：站立侧面，四条腿都看得见，全身入镜，没有遮挡。
 
+## 照片检查和抠图
+
+生成之前先做，不合格就停下并给出中文建议（`report.json` 的 `photo_check`），`--force` 可以强制生成：
+
+1. `dog_finder.py` 用 Mask R-CNN 找出狗、人和其他动物（在 CPU 上跑，权重由 `setup_generator.bat` 下载，约 180 MB）。
+2. 只在狗周围抠图，再由 `photo_check.py` 去掉人、别的狗、牵引绳和旁边的物品。
+3. 拒绝：找不到狗、太小、坐着、趴着、腿被挡住、正面或背面、被人挡住。只提醒：拍不全、照片偏小、去掉了东西。
+
+只检查照片、不生成网格：`python make_dog.py --check-only 照片...`，结果在 `D:\ComfyUI\dog3d\checks\`。
+
+2027-01-01 用 22 张照片测试（9 张标准侧面照、12 张难照片、1 张 Delta），判断全部正确。门槛是照着这些照片定的，换新照片可能会出错。已知限制：弯着垂下的粗牵引绳可能去不掉；胸背带会保留在狗身上。测试：`python test_photo_check.py`。
+
 更精细但更占显存：`make_dog.py photo.jpg --resolution 1536`。换安装位置：先设置环境变量 `DOG3D_HOME`。
 
 `trellis2_dog.json` 由 Comfy-Org 的官方模板 `3d_pixal3d_trellis2_image_to_model` 精简而来。`python test_make_dog.py` 不需要显卡。
@@ -28,4 +40,4 @@ python paint_from_photo.py cutout.png seed2.glb seed2-photo.glb --check match.pn
 
 ## 换其他狗测试
 
-`fetch_test_photos.py` 从 Wikimedia Commons 下载 9 张不同体型的狗照片，并写出作者和许可（`CREDITS.txt`）。照片只放本机，不进仓库。
+`fetch_test_photos.py` 从 Wikimedia Commons 下载 9 张不同体型的狗照片和 12 张检查用的难照片，并写出作者和许可（`CREDITS.txt`）。照片只放本机，不进仓库。
