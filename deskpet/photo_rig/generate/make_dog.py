@@ -2,8 +2,9 @@
 
   python make_dog.py photo.jpg [more.jpg ...] [--seeds 3] [--resolution 1024] [--home D:\\ComfyUI\\dog3d]
 
-Results go to <home>/results/<photo name>/: cutout.png, seed<N>.glb and report.json with the
-time and the highest GPU memory in use. ComfyUI is started and stopped automatically.
+Results go to <home>/results/<photo name>/: cutout.png, seed<N>.glb as generated, seed<N>-photo.glb
+with the photo's colours, and report.json with the time, the highest GPU memory in use and whether
+the legs are apart. ComfyUI is started and stopped automatically.
 """
 import argparse, json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 from pathlib import Path
@@ -70,6 +71,22 @@ def build_graph(image, seed, resolution, faces):
     return graph
 
 
+def finish(out, run):
+    """Check the legs and paint the mesh from the photo. A problem here never loses the generated mesh."""
+    try:
+        import paint_from_photo as P
+        mesh = out / run['file']; painted = out / f"{mesh.stem}-photo.glb"; painted.unlink(missing_ok=True)
+        run['legs_apart'] = P.legs_apart(P.Glb(mesh.read_bytes())); run['legs_ok'] = run['legs_apart'] >= P.LEGS_APART
+        run.update(P.paint(out / 'cutout.png', mesh, painted)); run['painted_file'] = painted.name
+    except Exception as e: run['paint_error'] = f'{type(e).__name__}: {e}'
+
+
+def best(runs):
+    """The version to rig: legs apart, then the closest match to the photo."""
+    good = [r for r in runs if r.get('legs_ok')]
+    return max(good, key=lambda r: r.get('match', 0)) if good else None
+
+
 def main():
     ap = argparse.ArgumentParser(description='Dog photos to GLB meshes.'); ap.add_argument('photos', nargs='+', type=Path)
     ap.add_argument('--seeds', type=int, default=3, help='how many versions of each photo'); ap.add_argument('--resolution', type=int, default=1024, choices=(1024, 1280, 1536))
@@ -97,9 +114,13 @@ def main():
                     if 'file' not in run: raise RuntimeError('no mesh was saved')
                 except (RuntimeError, OSError) as e: run['error'] = str(e); failed += 1
                 gpu.done.set(); gpu.join(); run.update(seconds=round(time.time() - began, 1), gpu_peak_mb=gpu.peak, gpu_before_mb=gpu.start_use, gpu_total_mb=gpu.total); runs.append(run)
-                (out / 'report.json').write_text(json.dumps({'photo': photo.name, 'runs': runs}, indent=1, ensure_ascii=False), encoding='utf-8')
+                if 'file' in run and 'error' not in run: finish(out, run)
+                pick = best(runs); summary = {'photo': photo.name, 'best': pick and pick.get('painted_file', pick['file']), 'runs': runs}
+                (out / 'report.json').write_text(json.dumps(summary, indent=1, ensure_ascii=False), encoding='utf-8')
                 say(f"error: {run['error']}" if 'error' in run else f"{run['file']}: {run['seconds']} s, GPU peak {run['gpu_peak_mb']} MB")
-            say(f'results: {out}')
+                if 'legs_ok' in run: say(f"legs {'apart' if run['legs_ok'] else 'JOINED, do not use this version'}")
+                if 'paint_error' in run: say(f"could not finish the colours: {run['paint_error']}")
+            say(f"best version: {summary['best']}" if runs and summary['best'] else 'no version has four separate legs: try more --seeds or another photo'); say(f'results: {out}')
     finally:
         if server:
             server.terminate()

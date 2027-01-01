@@ -65,7 +65,12 @@ class GeneratorTest(unittest.TestCase):
     def test_photo_to_files(self):
         self.run_photos(); out = self.dir / 'results' / 'my_dog'
         self.assertEqual({p.name for p in out.iterdir()}, {'photo.jpg', 'cutout.png', 'seed1.glb', 'seed2.glb', 'report.json'}); self.assertEqual((out / 'seed2.glb').read_bytes(), b'glTF')
+        report = json.loads((out / 'report.json').read_text()); self.assertIsNone(report['best']); self.assertIn('PaintError', report['runs'][0]['paint_error'])     # a fake mesh is kept, not painted
         self.assertEqual([g['3']['inputs']['seed'] for g in Handler.prompts], [1, 2]); self.assertEqual(Handler.prompts[0]['122']['inputs']['image'], 'up.jpg')
+
+    def test_best_version_has_separate_legs(self):
+        runs = [{'file': 'a', 'legs_ok': False, 'match': .99}, {'file': 'b', 'legs_ok': True, 'match': .90}, {'file': 'c', 'legs_ok': True, 'match': .95}, {'error': 'x'}]
+        self.assertEqual(M.best(runs)['file'], 'c'); self.assertIsNone(M.best(runs[:1]))
 
     def test_failure_is_reported(self):
         Handler.fail = True

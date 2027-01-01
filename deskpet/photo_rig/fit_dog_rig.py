@@ -244,8 +244,8 @@ def fill_bare(proxy):
 
 
 def fused_legs(proxy, j):
-    """Pairs of legs that are one piece below the elbows and knees, where there should be air."""
-    level = .8 * min(j[f'{t}_mid'].z for t in LEGS); vs = proxy.data.vertices
+    """Pairs of legs that are one piece well below the elbows and knees; long chest fur may close the gap higher up."""
+    level = .6 * min(j[f'{t}_mid'].z for t in LEGS); vs = proxy.data.vertices
     parent = {v.index: v.index for v in vs if v.co.z < level}
     def root(i):
         while parent[i] != i: parent[i] = parent[parent[i]]; i = parent[i]
