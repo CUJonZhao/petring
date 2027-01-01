@@ -60,6 +60,13 @@ class PaintTest(unittest.TestCase):
             want, got, before = (view(g, cam).astype(float) for g in (true, out, was)); on = want.any(2); error = lambda a: np.abs(a - want)[on].mean()
             self.assertLess(error(got), limit); self.assertLess(error(got), .6 * error(before))
 
+    def test_faint_tints_are_not_blown_up(self):
+        """Nearly white fur with a trace of green and pink, matched to a photo with much more contrast, stays nearly white."""
+        rng = np.random.default_rng(0); old = np.clip(rng.normal(228, 3, (4000, 1)) + rng.normal(0, 1.5, (4000, 3)), 0, 255); old[:800] = 30 + rng.normal(0, 3, (800, 3))
+        photo = np.clip(rng.normal(205, 30, (4000, 1)) + rng.normal((3, 0, -6), 2, (4000, 3)), 0, 255); photo[:800] = 25 + rng.normal(0, 3, (800, 3))
+        new = P.tone_map(old, photo, np.ones(4000))(np.array([[228, 228, 228], [224, 232, 226], [234, 224, 228], [30, 30, 30]], float)); tint = new - new.mean(1, keepdims=True)
+        self.assertLess(np.abs(tint[1:3] - tint[0]).max(), 9); self.assertLess(new[3].mean(), 45); self.assertGreater(new[0].mean(), 185); self.assertGreater(new[0, 0], new[0, 2])
+
     def test_wrong_photo_is_refused(self):
         self.dog(); im = np.zeros((256, 256, 3), 'u1'); im[20:236, 120:136] = im[120:136, 20:236] = 200; Image.fromarray(im).save(self.dir / 'cross.png')
         with self.assertRaisesRegex(P.PaintError, 'do not line up'): P.paint(self.dir / 'cross.png', self.dir / 'd.glb', self.dir / 'o.glb')

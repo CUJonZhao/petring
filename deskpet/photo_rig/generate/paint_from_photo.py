@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
-from scipy.optimize import minimize
+from scipy.optimize import lsq_linear, minimize
 from scipy.spatial import cKDTree
 
 MIN_MATCH = .88         # outline overlap (IoU) below which the photo is not trusted
@@ -147,17 +147,30 @@ def find_shift(render, hit, photo, mask, reach=8, n=256):
 
 
 # ---- colours -----------------------------------------------------------------
-def tone_curves(source, target, weight):
-    """Per channel, the curve that gives the generated colours the photo's distribution."""
-    out = []; q = np.linspace(.01, .99, 25)
-    def quantile(x): o = np.argsort(x); c = np.cumsum(weight[o]); return np.interp(q * c[-1], c, x[o])
-    for c in range(3):
-        a, b = quantile(source[:, c]), quantile(target[:, c]); a = np.maximum.accumulate(a + np.arange(25) * 1e-3)
-        out.append((np.r_[min(0, a[0] - 1), a, max(255, a[-1] + 1)], np.r_[max(0, b[0] - max(a[0], 0)), b, min(255, b[-1] + max(0, 255 - a[-1]))]))
-    return out
+LIGHT = np.array([.3, .59, .11])
 
 
-def spread(pos, base, photo, weight, reach=.14, seed=0):
+def tone_map(source, target, weight):
+    """A function that gives the generated colours the photo's light and tint.
+
+    Light follows one curve, never steeper than 1.6, and the tint is shifted by an amount that depends on the
+    light. Curves for red, green and blue apart would blow up the faint tints in white fur into green and pink."""
+    def quantile(x, q): o = np.argsort(x); c = np.cumsum(weight[o]); return np.interp(q * c[-1], c, x[o])
+    q = np.linspace(.02, .98, 17); ya, yb = source @ LIGHT, target @ LIGHT; a = np.maximum.accumulate(quantile(ya, q) + np.arange(17) * 1e-3); b = quantile(yb, q)
+    rise = np.maximum(np.diff(a), 1e-3); curve = np.cumsum(lsq_linear(np.tril(np.ones((17, 17))), b, (np.r_[0, 0 * rise], np.r_[255, 1.6 * rise + 1e-6])).x)     # closest curve within the limit
+    tint = lambda x, y: x - y[:, None]; ta, tb = tint(source, ya), tint(target, yb)
+    def bands(y, t):     # eight bands of equal rank, so that large even areas cannot shift the borders
+        o = np.argsort(y + np.random.default_rng(0).random(len(y)) * 1e-6); k = np.empty(len(y), int); c = np.cumsum(weight[o]); k[o] = np.minimum(8 * c / c[-1], 7).astype(int); n = np.bincount(k, weight, 8) + 1e-9
+        mean = np.stack([np.bincount(k, weight * t[:, i], 8) / n for i in range(3)], 1); return np.bincount(k, weight * y, 8) / n, mean, np.sqrt(np.average(((t - mean[k]) ** 2).sum(1), weights=weight + 1e-9))
+    (centre, ma, have), (_, mb, want) = bands(ya, ta), bands(yb, tb); centre = np.maximum.accumulate(centre + np.arange(8) * 1e-3)
+    gain = np.clip(want / (have + 1e-6), .5, 1.2 + .8 * ramp(have, 8, 25))      # strengthen real colours, not traces of them
+    def apply(x):
+        y = x @ LIGHT; new = np.interp(y, a, curve); new = np.where(y < a[0], curve[0] - (a[0] - y) * min(1, curve[0] / max(a[0], 1)), np.where(y > a[-1], curve[-1] + (y - a[-1]) * min(1, (255 - curve[-1]) / max(255 - a[-1], 1)), new))
+        was, now = (np.stack([np.interp(y, centre, m[:, c]) for c in range(3)], 1) for m in (ma, mb)); return np.clip(new[:, None] + now + gain * (tint(x, y) - was), 0, 255)
+    return apply
+
+
+def spread(pos, base, photo, weight, reach=.06, seed=0):
     """Carry the colour difference a little way past the photo's edge, so that no seam shows."""
     good = np.flatnonzero(weight > .8); todo = np.flatnonzero(weight < .99)
     if not len(good) or not len(todo): return base
@@ -184,8 +197,7 @@ def paint(cutout, mesh, output, check=None):
     look = lambda im, q, order=1, **k: nd.map_coordinates(im, (q[:, 1] * n - .5, q[:, 0] * n - .5), order=order, mode='nearest', **k)
     field = np.stack([nd.map_coordinates(s, (p[:, 1] * 256 - .5, p[:, 0] * 256 - .5), order=1, mode='nearest') for s in shift], 1); q = p + field
     seen = dist < look(nd.maximum_filter(np.where(hit, near, 0), 3), p, 0) + .006; weight = seen * ramp((nor * ray).sum(1), .08, .40) * look(trust, q) * look(calm, p)
-    photo = np.stack([look(image[..., c].astype(float), q) for c in range(3)], 1); old = g.texture[used].astype(float); curves = tone_curves(old, photo, weight)
-    base = np.stack([np.interp(old[:, c], *curves[c]) for c in range(3)], 1); base = spread(pos, base, photo, weight); texture = np.zeros((H, W, 3)); texture[used] = base + (photo - base) * weight[:, None]
+    photo = np.stack([look(image[..., c].astype(float), q) for c in range(3)], 1); old = g.texture[used].astype(float); base = tone_map(old, photo, weight)(old); base = spread(pos, base, photo, weight); texture = np.zeros((H, W, 3)); texture[used] = base + (photo - base) * weight[:, None]
     idx = nd.distance_transform_edt(~used, return_distances=False, return_indices=True); texture = np.clip(texture[tuple(idx)] + .5, 0, 255).astype('u1')     # fill the gaps between UV islands
     g.save(output, texture); report.update(painted=round(float((weight > .5).mean()), 3), shift_px=round(float(np.abs(shift * n).max()), 1))
     if check:
