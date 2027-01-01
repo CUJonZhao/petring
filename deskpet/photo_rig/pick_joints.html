@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>点关节 · DeskPet</title>
+<!-- Open this file in a browser, load a .glb, click the joints, save <name>.joints.json for fit_dog_rig.py. -->
+<style>
+body{margin:0;display:grid;grid-template-columns:1fr 290px;height:100vh;font:14px/1.5 system-ui,sans-serif;color:#222;background:#e9ebed}
+#view{position:relative;overflow:hidden;min-width:0}canvas{display:block}
+aside{background:#fff;padding:14px;overflow:auto;box-sizing:border-box}h1{font-size:16px;margin:0 0 8px}
+#hint{position:absolute;left:12px;top:12px;max-width:70%;background:#222d;color:#fff;padding:8px 12px;border-radius:6px;pointer-events:none}
+ol{padding:0;margin:10px 0;list-style:none}li button{width:100%;text-align:left;border:0;background:none;padding:4px 6px;border-radius:4px;font:inherit;cursor:pointer}
+li button[aria-current=true]{background:#1769aa;color:#fff}li.done button::after{content:" ✓"}li.group{margin-top:8px;font-weight:600}
+.act{padding:7px 10px;margin:2px 4px 2px 0;font:inherit}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script></head>
+<body><div id="view"><div id="hint" role="status">先选择一个 .glb 模型</div></div>
+<aside><h1>点关节</h1><input id="file" type="file" accept=".glb" aria-label="选择 .glb 模型">
+<p>左右指<b>狗自己的</b>左右。点在皮毛表面即可，程序会推到肢体中间。拖动旋转，滚轮缩放。腿从外侧点。</p>
+<div><button class="act" id="undo">撤销</button><button class="act" id="skip">跳过</button><button class="act" id="save" disabled>保存关节</button></div><ol id="list"></ol></aside>
+<script type="module">
+import * as THREE from 'three';import {OrbitControls} from 'three/addons/controls/OrbitControls.js';import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const leg=(t,who,top,mid,low)=>[[t+'_top',top,who],[t+'_mid',mid,who],[t+'_ankle',low,who]];
+const JOINTS=[['nose','鼻尖','头和身体'],['poll','后脑勺（头和脖子相接处）'],['neck_base','脖子根（肩膀上方）'],['hips','胯部（后腿正上方的背部）'],['tail_base','尾巴根'],
+ ['tail_mid','尾巴中段（可跳过）'],['tail_tip','尾巴尖（可跳过）'],
+ ...leg('fl','左前腿','肩关节','肘','腕'),...leg('hl','左后腿','髋关节','膝','踝（飞节）'),...leg('fr','右前腿','肩关节','肘','腕'),...leg('hr','右后腿','髋关节','膝','踝（飞节）')]
+ .map(([id,label,group])=>({id,label,group,optional:id==='tail_mid'||id==='tail_tip'}));
+{let g='';for(const j of JOINTS)g=j.group=j.group||g}
+const LINKS=[['nose','poll'],['poll','neck_base'],['neck_base','hips'],['hips','tail_base'],['tail_base','tail_mid'],['tail_mid','tail_tip'],
+ ...['fl','fr','hl','hr'].flatMap(t=>[[t[0]==='f'?'neck_base':'hips',t+'_top'],[t+'_top',t+'_mid'],[t+'_mid',t+'_ankle']])];
+const $=i=>document.getElementById(i),view=$('view'),renderer=new THREE.WebGLRenderer({antialias:true});view.append(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xe9ebed);scene.add(new THREE.HemisphereLight(0xffffff,0x888888,3));
+const sun=new THREE.DirectionalLight(0xffffff,1.5);sun.position.set(1,2,1);scene.add(sun);
+const camera=new THREE.PerspectiveCamera(35,1,.01,100),orbit=new OrbitControls(camera,renderer.domElement),marks=new THREE.Group();scene.add(marks);
+let model=null,name='dog',size=1,current=0,picked={},order=[];
+function resize(){const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();renderer.setAnimationLoop(()=>renderer.render(scene,camera));
+function draw(){
+  marks.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});marks.clear();
+  JOINTS.forEach((j,i)=>{const p=picked[j.id];if(!p)return;const on=i===current,m=new THREE.Mesh(new THREE.SphereGeometry(size*(on?.011:.008)),new THREE.MeshBasicMaterial({color:on?0xff8800:0x1769aa,depthTest:false}));m.position.fromArray(p.point);m.renderOrder=2;marks.add(m)});
+  const pts=LINKS.filter(([a,b])=>picked[a]&&picked[b]).flatMap(l=>l.map(n=>new THREE.Vector3().fromArray(picked[n].point)));
+  if(pts.length){const l=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0x1769aa,depthTest:false}));l.renderOrder=1;marks.add(l)}
+  const list=$('list');list.replaceChildren();let g='';
+  JOINTS.forEach((j,i)=>{if(j.group!==g){g=j.group;const t=document.createElement('li');t.className='group';t.textContent=g;list.append(t)}
+    const li=document.createElement('li'),b=document.createElement('button');li.className=picked[j.id]?'done':'';b.textContent=j.label;b.setAttribute('aria-current',i===current);b.onclick=()=>{current=i;draw()};li.append(b);list.append(li)});
+  const left=JOINTS.filter(j=>!j.optional&&!picked[j.id]).length,j=JOINTS[current];$('save').disabled=!model||left>0;
+  if(model)$('hint').textContent=j?`请点：${j.group} · ${j.label}`:left?`还差 ${left} 个必需的点`:'点完了，可以保存；点右侧名称可重新选点';
+}
+function next(){let i=current+1;while(i<JOINTS.length&&picked[JOINTS[i].id])i++;current=i;draw()}
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('hint').textContent='正在读取…';
+  try{const g=await new GLTFLoader().parseAsync(await f.arrayBuffer(),'');if(model)scene.remove(model);model=g.scene;scene.add(model);model.updateMatrixWorld(true);
+    model.traverse(o=>{if(o.isMesh)for(const m of [o.material].flat())m.side=THREE.DoubleSide});
+    const box=new THREE.Box3().setFromObject(model,true),c=box.getCenter(new THREE.Vector3());size=box.getSize(new THREE.Vector3()).length();
+    camera.near=size/200;camera.far=size*20;camera.updateProjectionMatrix();orbit.target.copy(c);camera.position.copy(c).add(new THREE.Vector3(1.5,.3,.3).multiplyScalar(size));orbit.update();
+    name=f.name.replace(/\.glb$/i,'');picked={};order=[];current=0;draw()}
+  catch(err){$('hint').textContent='无法读取这个模型：'+err.message}};
+let down=null;renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+renderer.domElement.addEventListener('pointerup',e=>{   // a click, not a drag
+  if(!model||!down||e.button||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4||current>=JOINTS.length)return;
+  const r=renderer.domElement.getBoundingClientRect(),ray=new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),camera);const hit=ray.intersectObject(model,true)[0];if(!hit)return;
+  const id=JOINTS[current].id;picked[id]={point:hit.point.toArray(),ray:ray.ray.direction.toArray()};order=order.filter(x=>x!==id).concat(id);next()});
+$('undo').onclick=()=>{const id=order.pop();if(!id)return;delete picked[id];current=JOINTS.findIndex(j=>j.id===id);draw()};
+$('skip').onclick=()=>{if(JOINTS[current]?.optional)next();else $('hint').textContent='这个点不能跳过，只有尾巴中段和尾巴尖可以'};
+$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({up_axis:'Y',mesh:name+'.glb',joints:picked},null,1)],{type:'application/json'}));a.download=name+'.joints.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+window.picker={camera,orbit};draw();
+</script></body></html>
