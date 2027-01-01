@@ -2,6 +2,8 @@
 
 把任意一只站立的狗的 GLB 网格套上 DeskPet 的 23 根骨骼，并生成走路循环。
 
+还没有网格时，先看 [generate/](generate/README.md)：从照片生成 GLB。
+
 ## 用法
 
 ```sh
